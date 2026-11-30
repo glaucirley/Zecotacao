@@ -4,9 +4,12 @@
 
 @section('content')
 <div class="card">
-    <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+    <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <h3 style="margin:0;">Clientes e Parceiros Cadastrados</h3>
-        <div style="display:flex; gap:10px;">
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn" id="btn-sync-vendedores" onclick="syncAllSellersFromSankhya()" style="font-size:13px; padding: 8px 16px; border: 1px solid #0284c7; color: #0284c7; background: #f0f9ff; border-radius: 6px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+                🔄 Sincronizar Vendedores (Sankhya)
+            </button>
             <button type="button" class="btn" onclick="openImportModal()" style="font-size:13px; padding: 8px 16px; border: 1px solid var(--color-primary); color: var(--color-primary); background: #f0fdf4; border-radius: 6px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
                 📥 Importar CSV (Sankhya)
             </button>
@@ -38,13 +41,13 @@
         <table class="table-premium">
             <thead>
                 <tr>
-                    <th style="width: 25%;">Razão Social / Nome Fantasia</th>
-                    <th style="width: 15%;">CNPJ</th>
-                    <th style="width: 12%;">Cód. Sankhya</th>
-                    <th style="width: 20%;">Contato</th>
-                    <th style="width: 12%;">Localidade</th>
+                    <th style="width: 22%;">Razão Social / Nome Fantasia</th>
+                    <th style="width: 13%;">CNPJ</th>
+                    <th style="width: 10%;">Cód. Sankhya</th>
+                    <th style="width: 18%;">Vendedores / Carteira</th>
+                    <th style="width: 15%;">Contato / Localidade</th>
                     <th style="width: 8%; text-align: center;">Status</th>
-                    <th style="width: 8%; text-align: center;">Ações</th>
+                    <th style="width: 14%; text-align: center;">Ações</th>
                 </tr>
             </thead>
             <tbody id="partners-table-body">
@@ -70,6 +73,14 @@
         
         <form id="partner-form" onsubmit="savePartner(event)">
             <input type="hidden" id="partner-id">
+            
+            <div id="part-sellers-box" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; margin-bottom:14px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                    <strong style="font-size:12px; color:#1e293b;">Carteira de Vendedores (Sankhya ERP)</strong>
+                    <button type="button" class="btn btn-outline" id="btn-sync-single-partner" style="font-size:11px; padding:3px 8px; color:#0284c7; border-color:#0284c7;" onclick="syncSinglePartnerFromModal()">🔄 Sincronizar deste Cliente</button>
+                </div>
+                <div id="part-sellers-display" style="font-size:12px; color:#475569;"></div>
+            </div>
             
             <div class="grid-2" style="gap: 12px; margin-bottom: 12px;">
                 <div class="form-group" style="margin-bottom:0;">
@@ -252,6 +263,25 @@
             const pUf = (p.uf === '2' || (p.cidade && p.cidade.trim().toUpperCase() === 'UBERLANDIA')) ? 'MG' : (p.uf || '');
             const location = p.cidade ? `${escapeHtml(p.cidade)} / ${escapeHtml(pUf)}` : '-';
 
+            // Sellers & Carteira badges
+            let sellersHtml = "";
+            if (p.carteira_livre) {
+                sellersHtml += `<span style="display:inline-block; font-size:10px; font-weight:700; background:#dcfce7; color:#15803d; border:1px solid #86efac; padding:1px 6px; border-radius:4px; margin-bottom:3px;">✓ Carteira Livre</span><br>`;
+            }
+            const activeVendors = [];
+            if (p.vendedor_1_codigo) activeVendors.push(`<span title="Vendedor 1 (Titular)" style="background:#e0f2fe; color:#0369a1; padding:1px 5px; border-radius:3px; font-size:10px; font-weight:700;">V1: ${escapeHtml(p.vendedor_1_codigo)}</span>`);
+            if (p.vendedor_2_codigo) activeVendors.push(`<span title="Vendedor 2" style="background:#f1f5f9; color:#334155; padding:1px 5px; border-radius:3px; font-size:10px; font-weight:600;">V2: ${escapeHtml(p.vendedor_2_codigo)}</span>`);
+            if (p.vendedor_3_codigo) activeVendors.push(`<span title="Vendedor 3" style="background:#f1f5f9; color:#334155; padding:1px 5px; border-radius:3px; font-size:10px; font-weight:600;">V3: ${escapeHtml(p.vendedor_3_codigo)}</span>`);
+            if (p.vendedor_4_codigo) activeVendors.push(`<span title="Vendedor 4" style="background:#f1f5f9; color:#334155; padding:1px 5px; border-radius:3px; font-size:10px; font-weight:600;">V4: ${escapeHtml(p.vendedor_4_codigo)}</span>`);
+            if (p.vendedor_5_codigo) activeVendors.push(`<span title="Vendedor 5" style="background:#f1f5f9; color:#334155; padding:1px 5px; border-radius:3px; font-size:10px; font-weight:600;">V5: ${escapeHtml(p.vendedor_5_codigo)}</span>`);
+            if (p.vendedor_6_codigo) activeVendors.push(`<span title="Telemarketing" style="background:#f3e8ff; color:#7e22ce; padding:1px 5px; border-radius:3px; font-size:10px; font-weight:700;">TLMKT: ${escapeHtml(p.vendedor_6_codigo)}</span>`);
+
+            if (activeVendors.length > 0) {
+                sellersHtml += `<div style="display:flex; flex-wrap:wrap; gap:3px;">${activeVendors.join('')}</div>`;
+            } else if (!p.carteira_livre) {
+                sellersHtml += `<span style="font-size:11px; color:#ef4444; font-weight:600;">Sem vendedor</span>`;
+            }
+
             body.innerHTML += `
                 <tr>
                     <td>
@@ -263,18 +293,24 @@
                         <strong>${escapeHtml(p.codigo_sankhya)}</strong>
                         <div style="font-size: 10px; color: #16a34a; font-weight:600;">Sankhya ERP</div>
                     </td>
-                    <td>${contactInfo}</td>
-                    <td>${location}</td>
+                    <td>${sellersHtml}</td>
+                    <td>
+                        ${contactInfo}
+                        <div style="font-size:11px; color:#64748b; margin-top:2px;">📍 ${location}</div>
+                    </td>
                     <td class="text-center">
                         <span style="display:inline-block; font-size:11px; font-weight:700; padding:2px 8px; border-radius:50px; ${activeClass}">
                             ${activeText}
                         </span>
                     </td>
                     <td class="text-center" style="white-space: nowrap;">
-                        <button class="btn btn-outline" style="padding: 5px 10px; font-size:11px; font-weight:600;" onclick="openEditModal(${p.id})">
+                        <button class="btn btn-outline" style="padding: 5px 8px; font-size:11px; font-weight:600;" onclick="openEditModal(${p.id})">
                             Editar
                         </button>
-                        <button class="btn btn-outline" style="padding: 5px 10px; font-size:11px; font-weight:600; color:${p.ativo ? '#ef4444' : '#16a34a'}; border-color:${p.ativo ? '#ef4444' : '#16a34a'}; margin-left:4px;" onclick="togglePartnerStatus(${p.id}, ${p.ativo ? 1 : 0})">
+                        <button class="btn btn-outline" title="Sincronizar dados e vendedores deste cliente com o Sankhya" style="padding: 5px 8px; font-size:11px; font-weight:600; color:#0284c7; border-color:#0284c7; margin-left:3px;" onclick="syncSinglePartnerSankhya(${p.id}, this)">
+                            🔄 Sync
+                        </button>
+                        <button class="btn btn-outline" style="padding: 5px 8px; font-size:11px; font-weight:600; color:${p.ativo ? '#ef4444' : '#16a34a'}; border-color:${p.ativo ? '#ef4444' : '#16a34a'}; margin-left:3px;" onclick="togglePartnerStatus(${p.id}, ${p.ativo ? 1 : 0})">
                             ${p.ativo ? 'Inativar' : 'Ativar'}
                         </button>
                     </td>
@@ -291,6 +327,7 @@
         document.getElementById("part-cnpj").readOnly = false;
         document.getElementById("part-erp-badge").style.display = "none";
         document.getElementById("part-cnpj-erp-badge").style.display = "none";
+        document.getElementById("part-sellers-box").style.display = "none";
         document.getElementById("partner-overlay").classList.add("open");
         document.getElementById("partner-modal").classList.add("open");
     }
@@ -317,6 +354,108 @@
         document.getElementById("part-uf").value = partner.uf || "";
         document.getElementById("part-cep").value = partner.cep || "";
         document.getElementById("part-ativo").value = partner.ativo ? "1" : "0";
+
+        // Display sellers info in drawer
+        const sellersBox = document.getElementById("part-sellers-box");
+        const sellersDisplay = document.getElementById("part-sellers-display");
+        if (sellersBox && sellersDisplay) {
+            sellersBox.style.display = "block";
+            let sInfo = [];
+            if (partner.carteira_livre) {
+                sInfo.push(`<span style="background:#dcfce7; color:#15803d; padding:2px 6px; border-radius:4px; font-weight:700;">✓ Carteira Livre (Qualquer vendedor pode cotar)</span>`);
+            }
+            if (partner.vendedor_1_codigo) sInfo.push(`<strong>Vendedor 1 (Titular):</strong> Cód. ${escapeHtml(partner.vendedor_1_codigo)}`);
+            if (partner.vendedor_2_codigo) sInfo.push(`<strong>Vendedor 2:</strong> Cód. ${escapeHtml(partner.vendedor_2_codigo)}`);
+            if (partner.vendedor_3_codigo) sInfo.push(`<strong>Vendedor 3:</strong> Cód. ${escapeHtml(partner.vendedor_3_codigo)}`);
+            if (partner.vendedor_4_codigo) sInfo.push(`<strong>Vendedor 4:</strong> Cód. ${escapeHtml(partner.vendedor_4_codigo)}`);
+            if (partner.vendedor_5_codigo) sInfo.push(`<strong>Vendedor 5:</strong> Cód. ${escapeHtml(partner.vendedor_5_codigo)}`);
+            if (partner.vendedor_6_codigo) sInfo.push(`<strong>Telemarketing (V6):</strong> Cód. ${escapeHtml(partner.vendedor_6_codigo)}`);
+
+            if (partner.codigo_tabela_preco) {
+                sInfo.push(`<strong>Tabela de Preço Regional:</strong> Tabela #${escapeHtml(partner.codigo_tabela_preco)}`);
+            }
+
+            sellersDisplay.innerHTML = sInfo.length > 0 
+                ? sInfo.map(it => `<div style="margin-bottom:3px;">${it}</div>`).join('')
+                : `<span style="color:#ef4444; font-weight:600;">Nenhum vendedor vinculado a este cliente no ERP.</span>`;
+        }
+
+        document.getElementById("partner-overlay").classList.add("open");
+        document.getElementById("partner-modal").classList.add("open");
+    }
+
+    async function syncSinglePartnerFromModal() {
+        const partnerId = document.getElementById("partner-id").value;
+        const btn = document.getElementById("btn-sync-single-partner");
+        if (partnerId) {
+            await syncSinglePartnerSankhya(partnerId, btn);
+            // Refresh modal with updated data
+            openEditModal(parseInt(partnerId));
+        }
+    }
+
+    async function syncAllSellersFromSankhya() {
+        const btn = document.getElementById("btn-sync-vendedores");
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = "⏳ Sincronizando vendedores... Aguarde";
+        }
+
+        try {
+            const res = await fetch(`${API_URL}/clientes/sincronizar-vendedores`, {
+                method: "POST",
+                headers: {
+                    "Accept": "application/json",
+                    "X-CSRF-TOKEN": document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                }
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(data.message, "success");
+                loadPartners();
+            } else {
+                showToast(data.error || "Erro ao sincronizar vendedores.", "error");
+            }
+        } catch (e) {
+            showToast("Erro de conexão ao sincronizar vendedores.", "error");
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = "🔄 Sincronizar Vendedores (Sankhya)";
+            }
+        }
+    }
+
+    async function syncSinglePartnerSankhya(partnerId, btnEl) {
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.innerHTML = "⏳...";
+        }
+
+        try {
+            const res = await fetch(`${API_URL}/clientes/${partnerId}/sincronizar-sankhya`, {
+                method: "POST",
+                headers: {
+                    "Accept": "application/json",
+                    "X-CSRF-TOKEN": document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                }
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(data.message, "success");
+                loadPartners();
+            } else {
+                showToast(data.error || "Erro ao sincronizar cliente.", "error");
+            }
+        } catch (e) {
+            showToast("Erro de conexão ao sincronizar cliente.", "error");
+        } finally {
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.innerHTML = "🔄 Sync";
+            }
+        }
+    }
 
         document.getElementById("partner-overlay").classList.add("open");
         document.getElementById("partner-modal").classList.add("open");

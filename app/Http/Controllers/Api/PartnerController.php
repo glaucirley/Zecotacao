@@ -326,6 +326,44 @@ class PartnerController extends Controller
     }
 
     /**
+     * Sincroniza em massa as carteiras de vendedores e carteira livre do Sankhya para todos os clientes.
+     */
+    public function syncAllSellers(Request $request)
+    {
+        $user = Auth::user();
+        if (!$user->isAdministrador() && !$user->isSuporte() && !$user->isDiretor()) {
+            return response()->json(['error' => 'Forbidden.'], 403);
+        }
+
+        try {
+            $sankhyaDb = app(\App\Services\SankhyaDatabaseService::class);
+            $res = $sankhyaDb->syncAllPartnerSellers();
+
+            if ($res['success']) {
+                \Illuminate\Support\Facades\Cache::flush();
+
+                return response()->json([
+                    'success' => true,
+                    'message' => "Sincronização de vendedores concluída com sucesso! {$res['count']} cliente(s) atualizados (Total analisado no Sankhya: {$res['total_oracle']}).",
+                    'data' => $res
+                ]);
+            }
+
+            return response()->json([
+                'success' => false,
+                'error' => $res['error'] ?? 'Falha ao consultar vendedores no Sankhya.'
+            ], 422);
+
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error("Falha ao sincronizar vendedores de clientes: " . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'error' => 'Erro ao sincronizar vendedores: ' . $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
      * Sincroniza um cliente específico com o Sankhya sob demanda.
      */
     public function syncFromSankhya($id)
@@ -340,34 +378,39 @@ class PartnerController extends Controller
 
         try {
             $sankhyaDb = app(\App\Services\SankhyaDatabaseService::class);
+            $msgPartes = [];
 
-            // 1. Consulta direta e prioritária na TSIREG.CODTAB
+            // 1. Sincronização direta e prioritária das carteiras de vendedores (Vendedor 1 a 6 e Carteira Livre)
+            $sellerRes = $sankhyaDb->syncAllPartnerSellers($partner->codigo_sankhya);
+            if ($sellerRes['success']) {
+                $msgPartes[] = "Vendedores e carteira atualizados";
+            }
+
+            // 2. Consulta da tabela de preços da região na TSIREG.CODTAB
             $codTab = $sankhyaDb->fetchRegionPriceTableForPartner($partner->codigo_sankhya);
             if (!empty($codTab)) {
                 $partner->update(['codigo_tabela_preco' => $codTab]);
-                $partner->refresh();
-                return response()->json([
-                    'success' => true,
-                    'message' => "Tabela de preços da região obtida da TSIREG com sucesso (#{$codTab}).",
-                    'data' => $partner
-                ]);
+                $msgPartes[] = "Tabela de preços (#{$codTab})";
             }
 
-            // 2. Fallback de sincronização completa do parceiro
+            // 3. Sincronização completa de dados cadastrais (endereço, contatos, etc.)
             $synced = $sankhyaDb->syncPartnerByCode($partner->codigo_sankhya);
-            if ($synced && !empty($synced->codigo_tabela_preco)) {
-                return response()->json([
-                    'success' => true,
-                    'message' => "Dados e tabela de preços da região atualizados com sucesso (#{$synced->codigo_tabela_preco}).",
-                    'data' => $synced
-                ]);
+            if ($synced) {
+                $partner = $synced;
+                $msgPartes[] = "Dados cadastrais atualizados";
             }
+
+            $partner->refresh();
+
+            $msgFinal = !empty($msgPartes)
+                ? implode(' · ', $msgPartes) . " com sucesso do Sankhya."
+                : "Cliente sincronizado com sucesso do Sankhya.";
 
             return response()->json([
-                'success' => false,
-                'error' => "A região do cliente (Código Sankhya: {$partner->codigo_sankhya}) não possui tabela de preços vinculada no campo CODTAB da tabela TSIREG do Sankhya.",
+                'success' => true,
+                'message' => $msgFinal,
                 'data' => $partner
-            ], 422);
+            ]);
         } catch (\Throwable $e) {
             return response()->json([
                 'success' => false,

@@ -40,3 +40,6 @@ try {
 
 // Automatic quotation validity check every 15 minutes
 Schedule::command('cotacoes:expirar')->everyFifteenMinutes();
+
+// Automatic seller portfolio sync from Sankhya
+Schedule::command('sankhya:sync-vendedores')->dailyAt('04:00');

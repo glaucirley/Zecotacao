@@ -16,7 +16,7 @@ class SyncSankhyaCommand extends Command
      *
      * @var string
      */
-    protected $signature = 'sankhya:sync {--type=all : The type of sync (all, products, partners, regions, reps, prices, conditions, validades, estoque, campanhas, telemarketing)}';
+    protected $signature = 'sankhya:sync {--type=all : The type of sync (all, products, partners, vendedores, regions, reps, prices, conditions, validades, estoque, campanhas, telemarketing)}';
 
     /**
      * The console command description.
@@ -79,6 +79,16 @@ class SyncSankhyaCommand extends Command
                 // Atualiza status de carteira livre diretamente
                 $cartCount = $db->syncAllPartnerCarteiraLivre();
                 $this->info("Synced {$cartCount} partner carteira livre flags directly from TGFPAR.AD_CARTLIVRE.");
+            }
+
+            if (in_array($type, ['all', 'partners', 'vendedores'])) {
+                $this->info("Syncing Partner Sellers (Vendedores 1 a 6 + Carteira Livre) from TGFPAR...");
+                $sellerResult = $db->syncAllPartnerSellers();
+                if ($sellerResult['success']) {
+                    $this->info("Linked {$sellerResult['count']} partner(s) with seller portfolios (Oracle total rows: {$sellerResult['total_oracle']}).");
+                } else {
+                    $this->warn("Could not sync partner sellers: " . ($sellerResult['error'] ?? 'Unknown error'));
+                }
             }
 
             if (in_array($type, ['all', 'partners', 'telemarketing'])) {

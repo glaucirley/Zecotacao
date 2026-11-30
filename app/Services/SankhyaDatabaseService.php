@@ -361,7 +361,7 @@ class SankhyaDatabaseService
             Log::warning("Sankhya Service - fetchPartners Attempt basic no prefix failed: " . $e4->getMessage());
         }
 
-        $sql = "SELECT CODPARC, CODVEND AS VENDEDOR_1, NOMEPARC AS NOME_FANTASIA, RAZAOSOCIAL, CGC_CPF, TELEFONE, EMAIL, ATIVO FROM TGFPAR WHERE CLIENTE = 'S' AND ATIVO = 'S'";
+        $sql = "SELECT CODPARC, CODVEND AS VENDEDOR_1, AD_AGLUTINA AS VENDEDOR_2, AD_AGLUTINA2 AS VENDEDOR_3, AD_AGLUTINA3 AS VENDEDOR_4, AD_AGLUTINA4 AS VENDEDOR_5, AD_VENDTLMKT AS VENDEDOR_6, AD_CARTLIVRE AS CARTEIRA_LIVRE, NOMEPARC AS NOME_FANTASIA, RAZAOSOCIAL, CGC_CPF, TELEFONE, EMAIL, ATIVO FROM TGFPAR WHERE CLIENTE = 'S' AND ATIVO = 'S'";
         return $conn->query($sql)->fetchAll();
     }
 
@@ -428,6 +428,20 @@ class SankhyaDatabaseService
             ? trim((string)$rawCodTabRegiao)
             : (($rawCodTabParc !== null && trim((string)$rawCodTabParc) !== '') ? trim((string)$rawCodTabParc) : null);
 
+        $cleanVendor = function ($val) {
+            if ($val === null || $val === '') return null;
+            $str = trim((string)$val);
+            if ($str === '' || $str === '0' || $str === '00' || $str === '000') return null;
+            return $str;
+        };
+
+        $vend1 = $cleanVendor($row['VENDEDOR_1'] ?? $row['vendedor_1'] ?? $row['CODVEND'] ?? $row['codvend'] ?? null);
+        $vend2 = $cleanVendor($row['VENDEDOR_2'] ?? $row['vendedor_2'] ?? $row['AD_AGLUTINA'] ?? $row['ad_aglutina'] ?? null);
+        $vend3 = $cleanVendor($row['VENDEDOR_3'] ?? $row['vendedor_3'] ?? $row['AD_AGLUTINA2'] ?? $row['ad_aglutina2'] ?? null);
+        $vend4 = $cleanVendor($row['VENDEDOR_4'] ?? $row['vendedor_4'] ?? $row['AD_AGLUTINA3'] ?? $row['ad_aglutina3'] ?? null);
+        $vend5 = $cleanVendor($row['VENDEDOR_5'] ?? $row['vendedor_5'] ?? $row['AD_AGLUTINA4'] ?? $row['ad_aglutina4'] ?? null);
+        $vend6 = $cleanVendor($row['VENDEDOR_6'] ?? $row['vendedor_6'] ?? $row['AD_VENDTLMKT'] ?? $row['ad_vendtlmkt'] ?? null);
+
         return Parceiro::updateOrCreate(
             ['codigo_sankhya' => (string)($row['CODPARC'] ?? $row['codparc'])],
             [
@@ -439,13 +453,15 @@ class SankhyaDatabaseService
                 'codigo_regiao'       => isset($row['REGIAO_ID']) ? (string)$row['REGIAO_ID'] : (isset($row['regiao_id']) ? (string)$row['regiao_id'] : null),
                 'codigo_tabela_preco' => $resolvedCodTab,
                 'carteira_livre'      => (isset($row['CARTEIRA_LIVRE']) && strtoupper(trim((string)$row['CARTEIRA_LIVRE'])) === 'S')
-                    || (isset($row['carteira_livre']) && (strtoupper(trim((string)$row['carteira_livre'])) === 'S' || $row['carteira_livre'] === true || $row['carteira_livre'] === 1 || $row['carteira_livre'] === '1')),
-                'vendedor_1_codigo'   => isset($row['VENDEDOR_1']) ? (string)$row['VENDEDOR_1'] : (isset($row['vendedor_1']) ? (string)$row['vendedor_1'] : null),
-                'vendedor_2_codigo'   => isset($row['VENDEDOR_2']) ? (string)$row['VENDEDOR_2'] : (isset($row['vendedor_2']) ? (string)$row['vendedor_2'] : null),
-                'vendedor_3_codigo'   => isset($row['VENDEDOR_3']) ? (string)$row['VENDEDOR_3'] : (isset($row['vendedor_3']) ? (string)$row['vendedor_3'] : null),
-                'vendedor_4_codigo'   => isset($row['VENDEDOR_4']) ? (string)$row['VENDEDOR_4'] : (isset($row['vendedor_4']) ? (string)$row['vendedor_4'] : null),
-                'vendedor_5_codigo'   => isset($row['VENDEDOR_5']) ? (string)$row['VENDEDOR_5'] : (isset($row['vendedor_5']) ? (string)$row['vendedor_5'] : null),
-                'vendedor_6_codigo'   => isset($row['VENDEDOR_6']) ? (string)$row['VENDEDOR_6'] : (isset($row['vendedor_6']) ? (string)$row['vendedor_6'] : (isset($row['AD_VENDTLMKT']) ? (string)$row['AD_VENDTLMKT'] : (isset($row['ad_vendtlmkt']) ? (string)$row['ad_vendtlmkt'] : null))),
+                    || (isset($row['carteira_livre']) && (strtoupper(trim((string)$row['carteira_livre'])) === 'S' || $row['carteira_livre'] === true || $row['carteira_livre'] === 1 || $row['carteira_livre'] === '1'))
+                    || (isset($row['AD_CARTLIVRE']) && strtoupper(trim((string)$row['AD_CARTLIVRE'])) === 'S')
+                    || (isset($row['ad_cartlivre']) && strtoupper(trim((string)$row['ad_cartlivre'])) === 'S'),
+                'vendedor_1_codigo'   => $vend1,
+                'vendedor_2_codigo'   => $vend2,
+                'vendedor_3_codigo'   => $vend3,
+                'vendedor_4_codigo'   => $vend4,
+                'vendedor_5_codigo'   => $vend5,
+                'vendedor_6_codigo'   => $vend6,
                 'telefone'            => $this->cleanStr($row['TELEFONE'] ?? $row['telefone'] ?? null),
                 'email'               => $this->cleanStr($row['EMAIL'] ?? $row['email'] ?? null),
                 'endereco'            => $enderecoConcatenado ?: null,
@@ -642,6 +658,139 @@ class SankhyaDatabaseService
         }
 
         return $count;
+    }
+
+    /**
+     * Sincroniza em massa e de forma ultrarrápida as carteiras de vendedores (Vendedores 1 a 6 e Carteira Livre)
+     * diretamente da tabela TGFPAR do Sankhya para os clientes locais.
+     *
+     * @param string|null $specificCodParc Código Sankhya de um cliente específico (opcional)
+     * @return array
+     */
+    public function syncAllPartnerSellers(?string $specificCodParc = null): array
+    {
+        // Garante que a coluna vendedor_6_codigo existe na tabela parceiros
+        if (!\Illuminate\Support\Facades\Schema::hasColumn('parceiros', 'vendedor_6_codigo')) {
+            try {
+                \Illuminate\Support\Facades\Schema::table('parceiros', function (\Illuminate\Database\Schema\Blueprint $table) {
+                    $table->string('vendedor_6_codigo', 50)->nullable()->after('vendedor_5_codigo')->index();
+                });
+            } catch (\Throwable $eCol) {
+                Log::warning("Não foi possível criar vendedor_6_codigo automaticamente: " . $eCol->getMessage());
+            }
+        }
+
+        $conn = $this->connect();
+        
+        $sellerSelectCols = "PAR.CODPARC, 
+            PAR.CODVEND          AS VENDEDOR_1, 
+            PAR.AD_AGLUTINA      AS VENDEDOR_2, 
+            PAR.AD_AGLUTINA2     AS VENDEDOR_3, 
+            PAR.AD_AGLUTINA3     AS VENDEDOR_4, 
+            PAR.AD_AGLUTINA4     AS VENDEDOR_5, 
+            PAR.AD_VENDTLMKT     AS VENDEDOR_6, 
+            PAR.AD_CARTLIVRE     AS CARTEIRA_LIVRE";
+
+        $whereClause = "WHERE PAR.CLIENTE = 'S'";
+        $params = [];
+        if (!empty($specificCodParc)) {
+            $whereClause .= " AND PAR.CODPARC = :codparc";
+            $params['codparc'] = trim((string)$specificCodParc);
+        }
+
+        $queries = [
+            "SELECT {$sellerSelectCols} FROM SANKHYA.TGFPAR PAR {$whereClause}",
+            "SELECT {$sellerSelectCols} FROM TGFPAR PAR {$whereClause}",
+            // Fallback sem AD_VENDTLMKT se a coluna customizada não existir
+            "SELECT PAR.CODPARC, PAR.CODVEND AS VENDEDOR_1, PAR.AD_AGLUTINA AS VENDEDOR_2, PAR.AD_AGLUTINA2 AS VENDEDOR_3, PAR.AD_AGLUTINA3 AS VENDEDOR_4, PAR.AD_AGLUTINA4 AS VENDEDOR_5, NULL AS VENDEDOR_6, PAR.AD_CARTLIVRE AS CARTEIRA_LIVRE FROM SANKHYA.TGFPAR PAR {$whereClause}",
+            "SELECT PAR.CODPARC, PAR.CODVEND AS VENDEDOR_1, PAR.AD_AGLUTINA AS VENDEDOR_2, PAR.AD_AGLUTINA2 AS VENDEDOR_3, PAR.AD_AGLUTINA3 AS VENDEDOR_4, PAR.AD_AGLUTINA4 AS VENDEDOR_5, NULL AS VENDEDOR_6, PAR.AD_CARTLIVRE AS CARTEIRA_LIVRE FROM TGFPAR PAR {$whereClause}",
+            // Fallback básico TGFPAR
+            "SELECT PAR.CODPARC, PAR.CODVEND AS VENDEDOR_1, NULL AS VENDEDOR_2, NULL AS VENDEDOR_3, NULL AS VENDEDOR_4, NULL AS VENDEDOR_5, NULL AS VENDEDOR_6, NULL AS CARTEIRA_LIVRE FROM TGFPAR PAR {$whereClause}",
+        ];
+
+        $rows = [];
+        $lastError = null;
+        foreach ($queries as $sql) {
+            try {
+                if (!empty($params)) {
+                    $stmt = $conn->prepare($sql);
+                    $stmt->execute($params);
+                    $rows = $stmt->fetchAll();
+                } else {
+                    $rows = $conn->query($sql)->fetchAll();
+                }
+                if ($rows !== false && count($rows) > 0) {
+                    break;
+                }
+            } catch (\Throwable $e) {
+                $lastError = $e->getMessage();
+            }
+        }
+
+        if (empty($rows)) {
+            return [
+                'success' => false,
+                'count' => 0,
+                'total_oracle' => 0,
+                'error' => $lastError ?: 'Nenhum registro de cliente retornado pelo Sankhya.',
+            ];
+        }
+
+        $cleanVendor = function ($val) {
+            if ($val === null || $val === '') return null;
+            $str = trim((string)$val);
+            if ($str === '' || $str === '0' || $str === '00' || $str === '000') return null;
+            return $str;
+        };
+
+        $totalUpdated = 0;
+        $chunks = array_chunk($rows, 250);
+
+        foreach ($chunks as $chunk) {
+            DB::beginTransaction();
+            try {
+                foreach ($chunk as $r) {
+                    $codParc = trim((string)($r['CODPARC'] ?? $r['codparc'] ?? ''));
+                    if ($codParc === '') continue;
+
+                    $v1 = $cleanVendor($r['VENDEDOR_1'] ?? $r['vendedor_1'] ?? $r['CODVEND'] ?? $r['codvend'] ?? null);
+                    $v2 = $cleanVendor($r['VENDEDOR_2'] ?? $r['vendedor_2'] ?? $r['AD_AGLUTINA'] ?? $r['ad_aglutina'] ?? null);
+                    $v3 = $cleanVendor($r['VENDEDOR_3'] ?? $r['vendedor_3'] ?? $r['AD_AGLUTINA2'] ?? $r['ad_aglutina2'] ?? null);
+                    $v4 = $cleanVendor($r['VENDEDOR_4'] ?? $r['vendedor_4'] ?? $r['AD_AGLUTINA3'] ?? $r['ad_aglutina3'] ?? null);
+                    $v5 = $cleanVendor($r['VENDEDOR_5'] ?? $r['vendedor_5'] ?? $r['AD_AGLUTINA4'] ?? $r['ad_aglutina4'] ?? null);
+                    $v6 = $cleanVendor($r['VENDEDOR_6'] ?? $r['vendedor_6'] ?? $r['AD_VENDTLMKT'] ?? $r['ad_vendtlmkt'] ?? null);
+
+                    $rawCart = $r['CARTEIRA_LIVRE'] ?? $r['carteira_livre'] ?? $r['AD_CARTLIVRE'] ?? $r['ad_cartlivre'] ?? null;
+                    $cartLivre = ($rawCart !== null && strtoupper(trim((string)$rawCart)) === 'S');
+
+                    $updateData = [
+                        'vendedor_1_codigo' => $v1,
+                        'vendedor_2_codigo' => $v2,
+                        'vendedor_3_codigo' => $v3,
+                        'vendedor_4_codigo' => $v4,
+                        'vendedor_5_codigo' => $v5,
+                        'vendedor_6_codigo' => $v6,
+                        'carteira_livre'    => $cartLivre,
+                    ];
+
+                    $affected = Parceiro::where('codigo_sankhya', $codParc)->update($updateData);
+                    if ($affected) {
+                        $totalUpdated++;
+                    }
+                }
+                DB::commit();
+            } catch (\Throwable $eChunk) {
+                DB::rollBack();
+                Log::warning("Sankhya Database Service - syncAllPartnerSellers chunk error: " . $eChunk->getMessage());
+            }
+        }
+
+        return [
+            'success' => true,
+            'count' => $totalUpdated,
+            'total_oracle' => count($rows),
+            'amostra' => array_slice($rows, 0, 5),
+        ];
     }
 
     /**

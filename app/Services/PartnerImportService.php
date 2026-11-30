@@ -324,6 +324,15 @@ class PartnerImportService
             $normalized['cep'] = $cleanCep !== '' ? $cleanCep : null;
         }
 
+        // Clean Vendedores (remove '0', '00', etc.)
+        for ($v = 1; $v <= 6; $v++) {
+            $vKey = "vendedor_{$v}_codigo";
+            if (isset($normalized[$vKey])) {
+                $strV = trim((string)$normalized[$vKey]);
+                $normalized[$vKey] = ($strV === '' || $strV === '0' || $strV === '00' || $strV === '000') ? null : $strV;
+            }
+        }
+
         // Clean UF (normalized 2-letter uppercase acronym)
         if (isset($normalized['uf'])) {
             $normalized['uf'] = Parceiro::normalizeUf($normalized['uf'], $normalized['cidade'] ?? null);
