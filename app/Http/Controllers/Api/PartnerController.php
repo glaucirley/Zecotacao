@@ -18,140 +18,180 @@ class PartnerController extends Controller
      */
     public function index(Request $request)
     {
-        $user = Auth::user();
-        $search = trim((string)$request->input('search', ''));
-        $status = $request->input('status');
-        $limit = $request->filled('limit') ? min((int)$request->input('limit'), 100) : 20;
+        try {
+            $user = Auth::user();
+            $search = trim((string)$request->input('search', ''));
+            $status = $request->input('status');
+            $limit = $request->filled('limit') ? min((int)$request->input('limit'), 100) : 20;
 
-        $restringir = filter_var(\App\Models\ParametroSistema::getVal('RESTRINGIR_CLIENTES_POR_REPRESENTANTE', true), FILTER_VALIDATE_BOOLEAN);
-        $userScope = $user ? ($user->papel . '_' . ($user->codigo_sankhya ?: $user->id) . '_' . ($restringir ? '1' : '0')) : 'all';
+            $restringir = filter_var(\App\Models\ParametroSistema::getVal('RESTRINGIR_CLIENTES_POR_REPRESENTANTE', true), FILTER_VALIDATE_BOOLEAN);
+            $userScope = $user ? ($user->papel . '_' . ($user->codigo_sankhya ?: $user->id) . '_' . ($restringir ? '1' : '0')) : 'all';
 
-        $cacheKey = 'partners_search_v7_' . md5($userScope . '_' . mb_strtolower($search) . '_' . ($status ?? '') . '_' . $limit);
+            $cacheKey = 'partners_search_v8_' . md5($userScope . '_' . mb_strtolower($search) . '_' . ($status ?? '') . '_' . $limit);
 
-        $partners = Cache::remember($cacheKey, 60, function () use ($search, $status, $limit, $user, $restringir) {
-            $query = Parceiro::query()->select([
-                'id', 'codigo_sankhya', 'razao_social', 'nome_fantasia',
-                'cnpj', 'cidade', 'uf', 'bairro', 'ativo',
-                'codigo_regiao', 'codigo_tabela_preco', 'carteira_livre',
-                'vendedor_1_codigo', 'vendedor_2_codigo', 'vendedor_3_codigo', 'vendedor_4_codigo', 'vendedor_5_codigo', 'vendedor_6_codigo'
-            ]);
+            $partners = Cache::remember($cacheKey, 60, function () use ($search, $status, $limit, $user, $restringir) {
+                // Verificar existência de colunas migradas para evitar quebras em diferentes ambientes
+                $hasCarteiraLivre = Schema::hasColumn('parceiros', 'carteira_livre');
+                $hasTabelaPreco   = Schema::hasColumn('parceiros', 'codigo_tabela_preco');
+                $hasVend1         = Schema::hasColumn('parceiros', 'vendedor_1_codigo');
+                $hasVend6         = Schema::hasColumn('parceiros', 'vendedor_6_codigo');
 
-            // Regra de Proteção de Carteira com AD_CARTLIVRE
-            if ($restringir && $user) {
-                $isSuperRole = $user->isAdministrador() || $user->isDiretor() || $user->isFaturamento() || $user->isSuporte() || ($user->papel === 'suporte');
+                $columns = [
+                    'id', 'codigo_sankhya', 'razao_social', 'nome_fantasia',
+                    'cnpj', 'telefone', 'email', 'endereco', 'logradouro', 'numero', 'cep',
+                    'cidade', 'uf', 'bairro', 'ativo', 'codigo_regiao'
+                ];
 
-                if (!$isSuperRole) {
-                    if ($user->isGestor()) {
-                        // Gestor: vê Carteira Livre + clientes da sua equipe
-                        $memberCodes = $user->equipe ? $user->equipe->membros()->pluck('codigo_sankhya')->filter()->all() : [];
-                        $teamCodes = array_values(array_unique(array_filter(array_merge([$user->codigo_sankhya], $memberCodes))));
+                if ($hasTabelaPreco)   $columns[] = 'codigo_tabela_preco';
+                if ($hasCarteiraLivre) $columns[] = 'carteira_livre';
+                if ($hasVend1) {
+                    $columns[] = 'vendedor_1_codigo';
+                    $columns[] = 'vendedor_2_codigo';
+                    $columns[] = 'vendedor_3_codigo';
+                    $columns[] = 'vendedor_4_codigo';
+                    $columns[] = 'vendedor_5_codigo';
+                }
+                if ($hasVend6) $columns[] = 'vendedor_6_codigo';
 
-                        $query->where(function ($q) use ($teamCodes) {
-                            $q->where('carteira_livre', true);
-                            if (!empty($teamCodes)) {
-                                $q->orWhereIn('vendedor_1_codigo', $teamCodes)
-                                  ->orWhereIn('vendedor_2_codigo', $teamCodes)
-                                  ->orWhereIn('vendedor_3_codigo', $teamCodes)
-                                  ->orWhereIn('vendedor_4_codigo', $teamCodes)
-                                  ->orWhereIn('vendedor_5_codigo', $teamCodes)
-                                  ->orWhereIn('vendedor_6_codigo', $teamCodes);
-                            }
-                        });
-                    } elseif ($user->isRepresentante() || in_array($user->papel, ['representante', 'vendedor'])) {
-                        // Vendedor (Externo ou Televendas/Interno): vê apenas sua carteira + Carteira Livre
-                        $codVend = trim((string)($user->codigo_sankhya ?? ''));
+                $query = Parceiro::query()->select($columns);
 
-                        $query->where(function ($q) use ($codVend) {
-                            $q->where('carteira_livre', true);
-                            if ($codVend !== '') {
-                                $q->orWhere('vendedor_1_codigo', $codVend)
-                                  ->orWhere('vendedor_2_codigo', $codVend)
-                                  ->orWhere('vendedor_3_codigo', $codVend)
-                                  ->orWhere('vendedor_4_codigo', $codVend)
-                                  ->orWhere('vendedor_5_codigo', $codVend)
-                                  ->orWhere('vendedor_6_codigo', $codVend);
+                // Regra de Proteção de Carteira com AD_CARTLIVRE
+                if ($restringir && $user) {
+                    $isSuperRole = $user->isAdministrador() || $user->isDiretor() || $user->isFaturamento() || $user->isSuporte() || ($user->papel === 'suporte');
 
-                                if (is_numeric($codVend)) {
-                                    $intCod = (string)((int)$codVend);
-                                    $q->orWhere('vendedor_1_codigo', $intCod)
-                                      ->orWhere('vendedor_2_codigo', $intCod)
-                                      ->orWhere('vendedor_3_codigo', $intCod)
-                                      ->orWhere('vendedor_4_codigo', $intCod)
-                                      ->orWhere('vendedor_5_codigo', $intCod)
-                                      ->orWhere('vendedor_6_codigo', $intCod);
+                    if (!$isSuperRole && $hasVend1) {
+                        if ($user->isGestor()) {
+                            // Gestor: vê Carteira Livre + clientes da sua equipe
+                            $memberCodes = $user->equipe ? $user->equipe->membros()->pluck('codigo_sankhya')->filter()->all() : [];
+                            $teamCodes = array_values(array_unique(array_filter(array_merge([$user->codigo_sankhya], $memberCodes))));
+
+                            $query->where(function ($q) use ($teamCodes, $hasCarteiraLivre, $hasVend6) {
+                                if ($hasCarteiraLivre) {
+                                    $q->where('carteira_livre', true);
                                 }
-                            }
-                        });
+                                if (!empty($teamCodes)) {
+                                    $orFn = $hasCarteiraLivre ? 'orWhereIn' : 'whereIn';
+                                    $q->$orFn('vendedor_1_codigo', $teamCodes)
+                                      ->orWhereIn('vendedor_2_codigo', $teamCodes)
+                                      ->orWhereIn('vendedor_3_codigo', $teamCodes)
+                                      ->orWhereIn('vendedor_4_codigo', $teamCodes)
+                                      ->orWhereIn('vendedor_5_codigo', $teamCodes);
+                                    if ($hasVend6) {
+                                        $q->orWhereIn('vendedor_6_codigo', $teamCodes);
+                                    }
+                                }
+                            });
+                        } elseif ($user->isRepresentante() || in_array($user->papel, ['representante', 'vendedor'])) {
+                            // Vendedor (Externo ou Televendas/Interno): vê apenas sua carteira + Carteira Livre
+                            $codVend = trim((string)($user->codigo_sankhya ?? ''));
+
+                            $query->where(function ($q) use ($codVend, $hasCarteiraLivre, $hasVend6) {
+                                if ($hasCarteiraLivre) {
+                                    $q->where('carteira_livre', true);
+                                }
+                                if ($codVend !== '') {
+                                    $orFn = $hasCarteiraLivre ? 'orWhere' : 'where';
+                                    $q->$orFn('vendedor_1_codigo', $codVend)
+                                      ->orWhere('vendedor_2_codigo', $codVend)
+                                      ->orWhere('vendedor_3_codigo', $codVend)
+                                      ->orWhere('vendedor_4_codigo', $codVend)
+                                      ->orWhere('vendedor_5_codigo', $codVend);
+                                    if ($hasVend6) {
+                                        $q->orWhere('vendedor_6_codigo', $codVend);
+                                    }
+
+                                    if (is_numeric($codVend)) {
+                                        $intCod = (string)((int)$codVend);
+                                        $q->orWhere('vendedor_1_codigo', $intCod)
+                                          ->orWhere('vendedor_2_codigo', $intCod)
+                                          ->orWhere('vendedor_3_codigo', $intCod)
+                                          ->orWhere('vendedor_4_codigo', $intCod)
+                                          ->orWhere('vendedor_5_codigo', $intCod);
+                                        if ($hasVend6) {
+                                            $q->orWhere('vendedor_6_codigo', $intCod);
+                                        }
+                                    }
+                                }
+                            });
+                        }
                     }
                 }
-            }
 
-            if ($search !== '') {
-                $terms = array_filter(explode(' ', trim($search)));
-                $cleanDigitsAll = preg_replace('/[^0-9]/', '', $search);
+                if ($search !== '') {
+                    $terms = array_filter(explode(' ', trim($search)));
+                    $cleanDigitsAll = preg_replace('/[^0-9]/', '', $search);
 
-                $query->where(function ($q) use ($terms, $cleanDigitsAll, $search) {
-                    // Se a busca for um CNPJ/CPF completo ou quase completo (apenas digitos/pontos/hifens)
-                    $isPureDocument = (strlen($cleanDigitsAll) >= 8 && preg_match('/^[0-9.\-\/\s]+$/', $search));
+                    $query->where(function ($q) use ($terms, $cleanDigitsAll, $search) {
+                        // Se a busca for um CNPJ/CPF completo ou quase completo (apenas digitos/pontos/hifens)
+                        $isPureDocument = (strlen($cleanDigitsAll) >= 8 && preg_match('/^[0-9.\-\/\s]+$/', $search));
 
-                    if ($isPureDocument) {
-                        $q->where('cnpj', 'like', "%{$cleanDigitsAll}%")
-                          ->orWhere('codigo_sankhya', 'like', "%{$cleanDigitsAll}%");
-                        return;
-                    }
+                        if ($isPureDocument) {
+                            $q->where('cnpj', 'like', "%{$cleanDigitsAll}%")
+                              ->orWhere('codigo_sankhya', 'like', "%{$cleanDigitsAll}%");
+                            return;
+                        }
 
-                    // Busca multi-termo: CADA termo digitado deve ser encontrado no parceiro (AND entre termos)
-                    foreach ($terms as $term) {
-                        $q->where(function ($subQ) use ($term) {
-                            $cleanTermDigits = preg_replace('/[^0-9]/', '', $term);
-                            $termAscii = \Illuminate\Support\Str::ascii($term);
+                        // Busca multi-termo: CADA termo digitado deve ser encontrado no parceiro (AND entre termos)
+                        foreach ($terms as $term) {
+                            $q->where(function ($subQ) use ($term) {
+                                $cleanTermDigits = preg_replace('/[^0-9]/', '', $term);
+                                $termAscii = \Illuminate\Support\Str::ascii($term);
 
-                            $subQ->where('razao_social', 'like', "%{$term}%")
-                                 ->orWhere('nome_fantasia', 'like', "%{$term}%")
-                                 ->orWhere('codigo_sankhya', 'like', "%{$term}%")
-                                 ->orWhere('cidade', 'like', "%{$term}%");
+                                $subQ->where('razao_social', 'like', "%{$term}%")
+                                     ->orWhere('nome_fantasia', 'like', "%{$term}%")
+                                     ->orWhere('codigo_sankhya', 'like', "%{$term}%")
+                                     ->orWhere('cidade', 'like', "%{$term}%");
 
-                            if ($termAscii !== $term) {
-                                $subQ->orWhere('razao_social', 'like', "%{$termAscii}%")
-                                     ->orWhere('nome_fantasia', 'like', "%{$termAscii}%")
-                                     ->orWhere('cidade', 'like', "%{$termAscii}%");
-                            }
+                                if ($termAscii !== $term) {
+                                    $subQ->orWhere('razao_social', 'like', "%{$termAscii}%")
+                                         ->orWhere('nome_fantasia', 'like', "%{$termAscii}%")
+                                         ->orWhere('cidade', 'like', "%{$termAscii}%");
+                                }
 
-                            // Se o termo individual tiver pelo menos 3 digitos, pode casar no CNPJ
-                            if (strlen($cleanTermDigits) >= 3) {
-                                $subQ->orWhere('cnpj', 'like', "%{$cleanTermDigits}%");
-                            }
-                        });
-                    }
-                });
+                                // Se o termo individual tiver pelo menos 3 digitos, pode casar no CNPJ
+                                if (strlen($cleanTermDigits) >= 3) {
+                                    $subQ->orWhere('cnpj', 'like', "%{$cleanTermDigits}%");
+                                }
+                            });
+                        }
+                    });
 
-                $query->orderByRaw("
-                    CASE 
-                        WHEN codigo_sankhya = ? THEN 1
-                        WHEN razao_social LIKE ? OR nome_fantasia LIKE ? THEN 2
-                        ELSE 3
-                    END ASC,
-                    razao_social ASC
-                ", [$search, "{$search}%", "{$search}%"]);
-            } else {
-                $query->orderBy('razao_social');
-            }
+                    $query->orderByRaw("
+                        CASE 
+                            WHEN codigo_sankhya = ? THEN 1
+                            WHEN razao_social LIKE ? OR nome_fantasia LIKE ? THEN 2
+                            ELSE 3
+                        END ASC,
+                        razao_social ASC
+                    ", [$search, "{$search}%", "{$search}%"]);
+                } else {
+                    $query->orderBy('razao_social');
+                }
 
-            if ($status === 'ativo') {
-                $query->where('ativo', true);
-            } elseif ($status === 'inativo') {
-                $query->where('ativo', false);
-            }
+                if ($status === 'ativo') {
+                    $query->where('ativo', true);
+                } elseif ($status === 'inativo') {
+                    $query->where('ativo', false);
+                }
 
-            $results = $query->take($limit)->get();
+                $results = $query->take($limit)->get();
 
-            return $results;
-        });
+                return $results;
+            });
 
-        return response()->json([
-            'success' => true,
-            'data' => $partners
-        ]);
+            return response()->json([
+                'success' => true,
+                'data' => $partners
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error("Erro ao listar clientes (PartnerController::index): " . $e->getMessage(), [
+                'exception' => $e
+            ]);
+            return response()->json([
+                'success' => false,
+                'error' => 'Erro ao carregar clientes: ' . $e->getMessage()
+            ], 500);
+        }
     }
 
     /**

@@ -57,8 +57,9 @@
     </div>
 
     <!-- Loading spinner -->
-    <div id="loading-spinner" style="text-align: center; padding: 40px 20px;">
-        <div style="border: 3px solid rgba(15,81,50,0.1); border-top: 3px solid var(--color-primary); border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; margin: 0 auto;"></div>
+    <div id="loading-spinner" style="text-align: center; padding: 40px 20px; display: none;">
+        <div style="border: 3px solid rgba(15,81,50,0.1); border-top: 3px solid var(--color-primary); border-radius: 50%; width: 32px; height: 32px; animation: spin 1s linear infinite; margin: 0 auto 10px auto;"></div>
+        <div style="font-size: 13px; color: #64748b; font-weight: 500;">Carregando clientes...</div>
     </div>
 </div>
 
@@ -200,6 +201,18 @@
 
 @section('scripts')
 <script>
+    if (typeof window.escapeHtml !== 'function') {
+        window.escapeHtml = function(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        };
+    }
+
     const API_URL = "{{ url('/api/v1') }}";
     let partnersList = [];
 
@@ -217,8 +230,9 @@
     }
 
     async function loadPartners() {
-        document.getElementById("loading-spinner").style.display = "block";
-        const search = document.getElementById("partner-search-input") ? document.getElementById("partner-search-input").value : '';
+        const spinner = document.getElementById("loading-spinner");
+        if (spinner) spinner.style.display = "block";
+        const search = document.getElementById("partner-search-input") ? document.getElementById("partner-search-input").value.trim() : '';
         const status = document.getElementById("partner-status-filter") ? document.getElementById("partner-status-filter").value : '';
 
         const params = new URLSearchParams();
@@ -232,24 +246,62 @@
                 return;
             }
 
-            const data = await res.json();
-            document.getElementById("loading-spinner").style.display = "none";
+            if (!res.ok) {
+                let errorMsg = 'Falha no servidor ao buscar clientes (' + res.status + ')';
+                try {
+                    const errData = await res.json();
+                    if (errData && (errData.error || errData.message)) {
+                        errorMsg = errData.error || errData.message;
+                    }
+                } catch (_) {}
+                showToast(errorMsg, "error");
+                const body = document.getElementById("partners-table-body");
+                if (body) {
+                    body.innerHTML = `<tr><td colspan="7" class="text-center" style="padding: 35px 20px; color: #ef4444; font-size: 13px;">⚠️ ${escapeHtml(errorMsg)}</td></tr>`;
+                }
+                return;
+            }
 
-            if (data.success) {
-                partnersList = data.data;
+            const data = await res.json();
+
+            if (data && data.success) {
+                partnersList = Array.isArray(data.data) ? data.data : [];
                 renderPartners();
             } else {
-                showToast("Erro ao carregar clientes: " + (data.error || 'Erro desconhecido'), "error");
+                const errMsg = (data && data.error) ? data.error : 'Erro desconhecido ao carregar clientes';
+                showToast("Erro ao carregar clientes: " + errMsg, "error");
+                const body = document.getElementById("partners-table-body");
+                if (body) {
+                    body.innerHTML = `<tr><td colspan="7" class="text-center" style="padding: 35px 20px; color: #ef4444; font-size: 13px;">⚠️ ${escapeHtml(errMsg)}</td></tr>`;
+                }
             }
         } catch (e) {
             console.error(e);
             showToast("Erro de conexão ao buscar clientes.", "error");
+            const body = document.getElementById("partners-table-body");
+            if (body) {
+                body.innerHTML = `<tr><td colspan="7" class="text-center" style="padding: 35px 20px; color: #ef4444; font-size: 13px;">⚠️ Erro de conexão ao buscar clientes.</td></tr>`;
+            }
+        } finally {
+            if (spinner) spinner.style.display = "none";
         }
     }
 
     function renderPartners() {
         const body = document.getElementById("partners-table-body");
+        if (!body) return;
         body.innerHTML = "";
+
+        if (!partnersList || partnersList.length === 0) {
+            body.innerHTML = `
+                <tr>
+                    <td colspan="7" class="text-center" style="padding: 40px 20px; color: #64748b; font-size: 13.5px;">
+                        🔍 Nenhum cliente encontrado para os filtros informados.
+                    </td>
+                </tr>
+            `;
+            return;
+        }
 
         partnersList.forEach(p => {
             const activeClass = p.ativo ? "background-color:#d1fae5; color:#065f46;" : "background-color:#fee2e2; color:#991b1b;";
