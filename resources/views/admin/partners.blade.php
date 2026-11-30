@@ -22,7 +22,7 @@
     <!-- Filter Bar -->
     <div style="padding: 15px 24px; background: #f8fafc; border-bottom: 1px solid var(--color-border); display: flex; gap: 15px; flex-wrap: wrap; align-items: center;">
         <div style="flex-grow: 1; min-width: 250px;">
-            <input type="text" id="partner-search-input" class="form-control" placeholder="🔍 Buscar por Razão Social, CNPJ, Cód. Sankhya, Cidade..." onkeyup="filterPartnersDebounced()">
+            <input type="text" id="partner-search-input" class="form-control" placeholder="🔍 Buscar por Razão Social, CNPJ, Cód. Sankhya, Cidade..." oninput="filterPartnersDebounced()" onkeyup="filterPartnersDebounced()" onkeydown="handleSearchKeydown(event)">
         </div>
         <div style="width: 160px;">
             <select id="partner-status-filter" class="form-control" onchange="loadPartners()">
@@ -229,11 +229,21 @@
         }, 300);
     }
 
+    function handleSearchKeydown(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            clearTimeout(searchTimer);
+            loadPartners();
+        }
+    }
+
     async function loadPartners() {
         const spinner = document.getElementById("loading-spinner");
         if (spinner) spinner.style.display = "block";
-        const search = document.getElementById("partner-search-input") ? document.getElementById("partner-search-input").value.trim() : '';
-        const status = document.getElementById("partner-status-filter") ? document.getElementById("partner-status-filter").value : '';
+        const searchInput = document.getElementById("partner-search-input");
+        const search = searchInput ? searchInput.value.trim() : '';
+        const statusSelect = document.getElementById("partner-status-filter");
+        const status = statusSelect ? statusSelect.value : '';
 
         const params = new URLSearchParams();
         if (search) params.append('search', search);
@@ -246,14 +256,12 @@
                 return;
             }
 
-            if (!res.ok) {
-                let errorMsg = 'Falha no servidor ao buscar clientes (' + res.status + ')';
-                try {
-                    const errData = await res.json();
-                    if (errData && (errData.error || errData.message)) {
-                        errorMsg = errData.error || errData.message;
-                    }
-                } catch (_) {}
+            const data = await res.json().catch(() => null);
+
+            if (!res.ok || !data) {
+                const errorMsg = (data && (data.error || data.message))
+                    ? (data.error || data.message)
+                    : `Erro no servidor ao buscar clientes (${res.status})`;
                 showToast(errorMsg, "error");
                 const body = document.getElementById("partners-table-body");
                 if (body) {
@@ -262,13 +270,11 @@
                 return;
             }
 
-            const data = await res.json();
-
-            if (data && data.success) {
+            if (data.success) {
                 partnersList = Array.isArray(data.data) ? data.data : [];
                 renderPartners();
             } else {
-                const errMsg = (data && data.error) ? data.error : 'Erro desconhecido ao carregar clientes';
+                const errMsg = data.error || 'Erro desconhecido ao carregar clientes';
                 showToast("Erro ao carregar clientes: " + errMsg, "error");
                 const body = document.getElementById("partners-table-body");
                 if (body) {
@@ -276,7 +282,7 @@
                 }
             }
         } catch (e) {
-            console.error(e);
+            console.error("Erro ao carregar clientes:", e);
             showToast("Erro de conexão ao buscar clientes.", "error");
             const body = document.getElementById("partners-table-body");
             if (body) {

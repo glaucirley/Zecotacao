@@ -7,6 +7,8 @@ use App\Models\Parceiro;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
@@ -27,33 +29,28 @@ class PartnerController extends Controller
             $restringir = filter_var(\App\Models\ParametroSistema::getVal('RESTRINGIR_CLIENTES_POR_REPRESENTANTE', true), FILTER_VALIDATE_BOOLEAN);
             $userScope = $user ? ($user->papel . '_' . ($user->codigo_sankhya ?: $user->id) . '_' . ($restringir ? '1' : '0')) : 'all';
 
-            $cacheKey = 'partners_search_v8_' . md5($userScope . '_' . mb_strtolower($search) . '_' . ($status ?? '') . '_' . $limit);
+            $cacheKey = 'partners_search_v9_' . md5($userScope . '_' . mb_strtolower($search) . '_' . ($status ?? '') . '_' . $limit);
 
             $partners = Cache::remember($cacheKey, 60, function () use ($search, $status, $limit, $user, $restringir) {
-                // Verificar existência de colunas migradas para evitar quebras em diferentes ambientes
-                $hasCarteiraLivre = Schema::hasColumn('parceiros', 'carteira_livre');
-                $hasTabelaPreco   = Schema::hasColumn('parceiros', 'codigo_tabela_preco');
-                $hasVend1         = Schema::hasColumn('parceiros', 'vendedor_1_codigo');
-                $hasVend6         = Schema::hasColumn('parceiros', 'vendedor_6_codigo');
+                // Checagem segura e em cache de colunas opcionais
+                static $hasVend6 = null;
+                static $hasCarteiraLivre = null;
+                static $hasVend1 = null;
 
-                $columns = [
-                    'id', 'codigo_sankhya', 'razao_social', 'nome_fantasia',
-                    'cnpj', 'telefone', 'email', 'endereco', 'logradouro', 'numero', 'cep',
-                    'cidade', 'uf', 'bairro', 'ativo', 'codigo_regiao'
-                ];
-
-                if ($hasTabelaPreco)   $columns[] = 'codigo_tabela_preco';
-                if ($hasCarteiraLivre) $columns[] = 'carteira_livre';
-                if ($hasVend1) {
-                    $columns[] = 'vendedor_1_codigo';
-                    $columns[] = 'vendedor_2_codigo';
-                    $columns[] = 'vendedor_3_codigo';
-                    $columns[] = 'vendedor_4_codigo';
-                    $columns[] = 'vendedor_5_codigo';
+                if ($hasVend6 === null) {
+                    try {
+                        $hasVend1 = Schema::hasColumn('parceiros', 'vendedor_1_codigo');
+                        $hasCarteiraLivre = Schema::hasColumn('parceiros', 'carteira_livre');
+                        $hasVend6 = Schema::hasColumn('parceiros', 'vendedor_6_codigo');
+                    } catch (\Throwable $t) {
+                        $hasVend1 = true;
+                        $hasCarteiraLivre = false;
+                        $hasVend6 = false;
+                    }
                 }
-                if ($hasVend6) $columns[] = 'vendedor_6_codigo';
 
-                $query = Parceiro::query()->select($columns);
+                // Carrega todos os campos da tabela parceiros de forma nativa e segura
+                $query = Parceiro::query();
 
                 // Regra de Proteção de Carteira com AD_CARTLIVRE
                 if ($restringir && $user) {
@@ -184,7 +181,7 @@ class PartnerController extends Controller
                 'data' => $partners
             ]);
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error("Erro ao listar clientes (PartnerController::index): " . $e->getMessage(), [
+            Log::error("Erro ao listar clientes (PartnerController::index): " . $e->getMessage(), [
                 'exception' => $e
             ]);
             return response()->json([
