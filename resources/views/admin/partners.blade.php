@@ -515,10 +515,6 @@
         }
     }
 
-        document.getElementById("partner-overlay").classList.add("open");
-        document.getElementById("partner-modal").classList.add("open");
-    }
-
     function closePartnerModal() {
         document.getElementById("partner-overlay").classList.remove("open");
         document.getElementById("partner-modal").classList.remove("open");
