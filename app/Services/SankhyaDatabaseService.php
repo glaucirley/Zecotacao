@@ -471,8 +471,11 @@ class SankhyaDatabaseService
         if (!\App\Services\PartnerImportService::isValidPartnerName($razaoSocial)) {
             if (\App\Services\PartnerImportService::isValidPartnerName($nomeFantasia)) {
                 $razaoSocial = $nomeFantasia;
+            } elseif (!empty($row['NOMEPARC']) && \App\Services\PartnerImportService::isValidPartnerName($row['NOMEPARC'])) {
+                $razaoSocial = trim((string)$row['NOMEPARC']);
             } else {
-                throw new \InvalidArgumentException("Partner name is invalid: '{$razaoSocial}'");
+                $codFallback = trim((string)($row['CODPARC'] ?? $row['codparc'] ?? ''));
+                $razaoSocial = !empty($razaoSocial) ? $razaoSocial : "Cliente #{$codFallback}";
             }
         }
 
