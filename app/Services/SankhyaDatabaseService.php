@@ -11,7 +11,9 @@ use App\Models\TabelaPrecoItem;
 use App\Models\CondicaoPagamento;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class SankhyaDatabaseService
 {
@@ -391,6 +393,64 @@ class SankhyaDatabaseService
         }
     }
 
+    protected static ?array $parceirosTableColumns = null;
+
+    /**
+     * Garante que colunas críticas adicionadas por migrations existam na tabela parceiros.
+     */
+    public function ensurePartnerColumnsExist(): void
+    {
+        static $ensured = false;
+        if ($ensured) return;
+        $ensured = true;
+
+        try {
+            if (!Schema::hasColumn('parceiros', 'vendedor_6_codigo')) {
+                Schema::table('parceiros', function (\Illuminate\Database\Schema\Blueprint $table) {
+                    $table->string('vendedor_6_codigo', 50)->nullable()->index();
+                });
+            }
+        } catch (\Throwable $t) {
+            Log::warning("Não foi possível auto-criar vendedor_6_codigo: " . $t->getMessage());
+        }
+
+        try {
+            if (!Schema::hasColumn('parceiros', 'carteira_livre')) {
+                Schema::table('parceiros', function (\Illuminate\Database\Schema\Blueprint $table) {
+                    $table->boolean('carteira_livre')->default(false)->index();
+                });
+            }
+        } catch (\Throwable $t) {
+            Log::warning("Não foi possível auto-criar carteira_livre: " . $t->getMessage());
+        }
+
+        try {
+            if (!Schema::hasColumn('parceiros', 'codigo_tabela_preco')) {
+                Schema::table('parceiros', function (\Illuminate\Database\Schema\Blueprint $table) {
+                    $table->string('codigo_tabela_preco', 50)->nullable()->index();
+                });
+            }
+        } catch (\Throwable $t) {
+            Log::warning("Não foi possível auto-criar codigo_tabela_preco: " . $t->getMessage());
+        }
+    }
+
+    /**
+     * Retorna a lista real de colunas existentes na tabela parceiros.
+     */
+    public function getParceirosColumns(): array
+    {
+        if (static::$parceirosTableColumns === null) {
+            $this->ensurePartnerColumnsExist();
+            try {
+                static::$parceirosTableColumns = Schema::getColumnListing('parceiros');
+            } catch (\Throwable $t) {
+                static::$parceirosTableColumns = [];
+            }
+        }
+        return static::$parceirosTableColumns;
+    }
+
     /**
      * Save/update a local Parceiro model record from an Oracle result row.
      */
@@ -442,38 +502,46 @@ class SankhyaDatabaseService
         $vend5 = $cleanVendor($row['VENDEDOR_5'] ?? $row['vendedor_5'] ?? $row['AD_AGLUTINA4'] ?? $row['ad_aglutina4'] ?? null);
         $vend6 = $cleanVendor($row['VENDEDOR_6'] ?? $row['vendedor_6'] ?? $row['AD_VENDTLMKT'] ?? $row['ad_vendtlmkt'] ?? null);
 
+        $attributes = [
+            'razao_social'        => $razaoSocial,
+            'nome_fantasia'       => $nomeFantasia ?: $razaoSocial,
+            'cnpj'                => $cleanCnpj ?: null,
+            'inscricao_estadual'  => $this->cleanStr($row['INSCRICAO_ESTADUAL'] ?? $row['inscricao_estadual'] ?? null),
+            'tipo_pessoa'         => $this->cleanStr($row['TIPPESSOA'] ?? $row['tippessoa'] ?? null),
+            'codigo_regiao'       => isset($row['REGIAO_ID']) ? (string)$row['REGIAO_ID'] : (isset($row['regiao_id']) ? (string)$row['regiao_id'] : null),
+            'codigo_tabela_preco' => $resolvedCodTab,
+            'carteira_livre'      => (isset($row['CARTEIRA_LIVRE']) && strtoupper(trim((string)$row['CARTEIRA_LIVRE'])) === 'S')
+                || (isset($row['carteira_livre']) && (strtoupper(trim((string)$row['carteira_livre'])) === 'S' || $row['carteira_livre'] === true || $row['carteira_livre'] === 1 || $row['carteira_livre'] === '1'))
+                || (isset($row['AD_CARTLIVRE']) && strtoupper(trim((string)$row['AD_CARTLIVRE'])) === 'S')
+                || (isset($row['ad_cartlivre']) && strtoupper(trim((string)$row['ad_cartlivre'])) === 'S'),
+            'vendedor_1_codigo'   => $vend1,
+            'vendedor_2_codigo'   => $vend2,
+            'vendedor_3_codigo'   => $vend3,
+            'vendedor_4_codigo'   => $vend4,
+            'vendedor_5_codigo'   => $vend5,
+            'vendedor_6_codigo'   => $vend6,
+            'telefone'            => $this->cleanStr($row['TELEFONE'] ?? $row['telefone'] ?? null),
+            'email'               => $this->cleanStr($row['EMAIL'] ?? $row['email'] ?? null),
+            'endereco'            => $enderecoConcatenado ?: null,
+            'logradouro'          => $logradouro,
+            'numero'              => $numero,
+            'bairro'              => $bairro,
+            'cidade'              => $cidade,
+            'uf'                  => $uf,
+            'cep'                 => $cleanCep ?: null,
+            'observacoes'         => $this->cleanStr($row['OBSERVACOES'] ?? $row['observacoes'] ?? null),
+            'ativo'               => true,
+        ];
+
+        // Filtra para garantir que apenas colunas que realmente existem na tabela sejam inseridas/atualizadas
+        $existingCols = $this->getParceirosColumns();
+        if (!empty($existingCols)) {
+            $attributes = array_intersect_key($attributes, array_flip($existingCols));
+        }
+
         return Parceiro::updateOrCreate(
             ['codigo_sankhya' => (string)($row['CODPARC'] ?? $row['codparc'])],
-            [
-                'razao_social'        => $razaoSocial,
-                'nome_fantasia'       => $nomeFantasia ?: $razaoSocial,
-                'cnpj'                => $cleanCnpj ?: null,
-                'inscricao_estadual'  => $this->cleanStr($row['INSCRICAO_ESTADUAL'] ?? $row['inscricao_estadual'] ?? null),
-                'tipo_pessoa'         => $this->cleanStr($row['TIPPESSOA'] ?? $row['tippessoa'] ?? null),
-                'codigo_regiao'       => isset($row['REGIAO_ID']) ? (string)$row['REGIAO_ID'] : (isset($row['regiao_id']) ? (string)$row['regiao_id'] : null),
-                'codigo_tabela_preco' => $resolvedCodTab,
-                'carteira_livre'      => (isset($row['CARTEIRA_LIVRE']) && strtoupper(trim((string)$row['CARTEIRA_LIVRE'])) === 'S')
-                    || (isset($row['carteira_livre']) && (strtoupper(trim((string)$row['carteira_livre'])) === 'S' || $row['carteira_livre'] === true || $row['carteira_livre'] === 1 || $row['carteira_livre'] === '1'))
-                    || (isset($row['AD_CARTLIVRE']) && strtoupper(trim((string)$row['AD_CARTLIVRE'])) === 'S')
-                    || (isset($row['ad_cartlivre']) && strtoupper(trim((string)$row['ad_cartlivre'])) === 'S'),
-                'vendedor_1_codigo'   => $vend1,
-                'vendedor_2_codigo'   => $vend2,
-                'vendedor_3_codigo'   => $vend3,
-                'vendedor_4_codigo'   => $vend4,
-                'vendedor_5_codigo'   => $vend5,
-                'vendedor_6_codigo'   => $vend6,
-                'telefone'            => $this->cleanStr($row['TELEFONE'] ?? $row['telefone'] ?? null),
-                'email'               => $this->cleanStr($row['EMAIL'] ?? $row['email'] ?? null),
-                'endereco'            => $enderecoConcatenado ?: null,
-                'logradouro'          => $logradouro,
-                'numero'              => $numero,
-                'bairro'              => $bairro,
-                'cidade'              => $cidade,
-                'uf'                  => $uf,
-                'cep'                 => $cleanCep ?: null,
-                'observacoes'         => $this->cleanStr($row['OBSERVACOES'] ?? $row['observacoes'] ?? null),
-                'ativo'               => true,
-            ]
+            $attributes
         );
     }
 
@@ -772,6 +840,11 @@ class SankhyaDatabaseService
                         'vendedor_6_codigo' => $v6,
                         'carteira_livre'    => $cartLivre,
                     ];
+
+                    $existingCols = $this->getParceirosColumns();
+                    if (!empty($existingCols)) {
+                        $updateData = array_intersect_key($updateData, array_flip($existingCols));
+                    }
 
                     $affected = Parceiro::where('codigo_sankhya', $codParc)->update($updateData);
                     if ($affected) {

@@ -66,6 +66,13 @@ class SyncSankhyaCommand extends Command
                         $partnerSuccess++;
                     } catch (\Throwable $e) {
                         $partnerErrors++;
+                        if ($partnerErrors === 1) {
+                            $this->error("\nPrimeiro erro em savePartnerFromRow: " . $e->getMessage());
+                            \Illuminate\Support\Facades\Log::error("Sincronização de parceiro falhou: " . $e->getMessage(), [
+                                'codparc' => $pa['CODPARC'] ?? $pa['codparc'] ?? null,
+                                'exception' => $e,
+                            ]);
+                        }
                     }
                     $this->output->progressAdvance();
                 }
