@@ -22,6 +22,13 @@ class IntegrationController extends Controller
     {
         $rawInput = $request->all();
 
+        \Illuminate\Support\Facades\Log::info("Webhook N8N /cotacoes recebido", [
+            'numero' => $rawInput['numero'] ?? null,
+            'rep' => $rawInput['representante']['codigo_sankhya'] ?? null,
+            'parceiro' => $rawInput['parceiro']['codigo_sankhya'] ?? null,
+            'itens_count' => is_array($rawInput['itens'] ?? null) ? count($rawInput['itens']) : 0,
+        ]);
+
         // Pre-process numeric fields to handle PT-BR commas and 3-decimal strings from n8n / Sankhya
         $rawInput['subtotal'] = array_key_exists('subtotal', $rawInput) ? $this->sanitizeFloat($rawInput['subtotal']) : 0.00;
         $rawInput['desconto'] = array_key_exists('desconto', $rawInput) ? $this->sanitizeFloat($rawInput['desconto']) : 0.00;
@@ -260,6 +267,10 @@ class IntegrationController extends Controller
         ]);
 
         if ($validator->fails()) {
+            \Illuminate\Support\Facades\Log::warning("Webhook N8N /cotacoes validação falhou (422)", [
+                'numero' => $rawInput['numero'] ?? null,
+                'errors' => $validator->errors()->toArray(),
+            ]);
             return response()->json([
                 'error' => 'Validation error',
                 'messages' => $validator->errors()
@@ -334,6 +345,10 @@ class IntegrationController extends Controller
         $lockedStatuses = ['AGUARDANDO_GESTOR', 'COM_DIRETOR', 'APROVADA', 'PDF_GERADO', 'FINALIZADA_COM_PEDIDO', 'FATURADA', 'PERDIDA', 'EXPIRADA'];
         $existingQuote = Cotacao::where('numero', $data['numero'])->first();
         if ($existingQuote && in_array($existingQuote->status, $lockedStatuses)) {
+            \Illuminate\Support\Facades\Log::warning("Webhook N8N /cotacoes bloqueada por status (422)", [
+                'numero' => $data['numero'],
+                'status' => $existingQuote->status,
+            ]);
             $lock->release();
             return response()->json([
                 'error' => 'Locked quote',
@@ -490,6 +505,13 @@ class IntegrationController extends Controller
                     if (!$pertence) {
                         $repNome = $representative->nome ?: ('Vendedor ' . $representative->codigo_sankhya);
                         $clientNome = $partner->nome_fantasia ?: $partner->razao_social;
+
+                        \Illuminate\Support\Facades\Log::warning("Webhook N8N /cotacoes bloqueada por carteira (CLIENTE_FORA_DA_CARTEIRA)", [
+                            'numero' => $data['numero'] ?? null,
+                            'rep_codigo' => $representative->codigo_sankhya,
+                            'parceiro_codigo' => $partner->codigo_sankhya,
+                            'carteira_livre' => (bool)$partner->carteira_livre,
+                        ]);
 
                         $httpStatus = (request()->header('X-Allow-Errors-200') || request()->input('allow_200') || (isset($request) && ($request->header('X-Allow-Errors-200') || $request->input('allow_200')))) ? 200 : 403;
 
