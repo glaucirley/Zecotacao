@@ -57,15 +57,11 @@ class Parceiro extends Model
         $trimmed = trim($name);
         if (mb_strlen($trimmed) < 2) return false;
 
-        // Reject strings that are only question marks, punctuation, or symbols
-        if (preg_match('/^[\?\.\-\_\,\;\:\!\@\#\$\%\&\*\(\)\[\]\{\}\\\/\+\=\~\`\^\'\"\s]+$/', $trimmed)) {
-            return false;
-        }
-
         // Must contain at least two letters (a-zA-Z or unicode letters)
+        // This naturally rejects strings that are only symbols, punctuation, or numbers
         $cleanLetters = preg_replace('/[^\p{L}]/u', '', $trimmed);
         if (mb_strlen($cleanLetters) < 2) {
-            return false; // Rejects names consisting purely of digits (e.g. "123456789") or symbols
+            return false;
         }
 
         return true;
