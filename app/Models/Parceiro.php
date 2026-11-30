@@ -48,6 +48,41 @@ class Parceiro extends Model
         'endereco_completo',
     ];
 
+    protected static ?array $existingTableColumns = null;
+
+    /**
+     * Retorna a lista real de colunas existentes no banco de dados para a tabela parceiros.
+     */
+    public static function getExistingColumns(): array
+    {
+        if (static::$existingTableColumns === null) {
+            try {
+                static::$existingTableColumns = \Illuminate\Support\Facades\Schema::getColumnListing('parceiros');
+            } catch (\Throwable $t) {
+                static::$existingTableColumns = [];
+            }
+        }
+        return static::$existingTableColumns;
+    }
+
+    /**
+     * Blindagem automática: antes de salvar ou criar, descarta atributos que não existem na tabela física do MySQL.
+     */
+    protected static function booted()
+    {
+        static::saving(function ($model) {
+            $cols = static::getExistingColumns();
+            if (!empty($cols)) {
+                $colsMap = array_flip($cols);
+                foreach ($model->attributes as $key => $val) {
+                    if (!isset($colsMap[$key])) {
+                        unset($model->attributes[$key]);
+                    }
+                }
+            }
+        });
+    }
+
     /**
      * Check if a partner name has valid letters and is not garbage, symbols, or purely numeric.
      */

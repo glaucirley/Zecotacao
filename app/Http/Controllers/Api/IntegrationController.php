@@ -888,16 +888,26 @@ class IntegrationController extends Controller
             $rows = [$raw];
         }
 
-        $result = $importService->importFromRows($rows);
+        try {
+            $result = $importService->importFromRows($rows);
 
-        return response()->json([
-            'success'     => true,
-            'message'     => "Lote processado com sucesso: {$result['criados']} novos clientes, {$result['atualizados']} atualizados.",
-            'total'       => $result['total'],
-            'criados'     => $result['criados'],
-            'atualizados' => $result['atualizados'],
-            'erros'       => $result['erros'],
-        ]);
+            return response()->json([
+                'success'     => true,
+                'message'     => "Lote processado com sucesso: {$result['criados']} novos clientes, {$result['atualizados']} atualizados.",
+                'total'       => $result['total'],
+                'criados'     => $result['criados'],
+                'atualizados' => $result['atualizados'],
+                'erros'       => $result['erros'],
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error("Erro em importPartnersBatch: " . $e->getMessage(), [
+                'exception' => $e
+            ]);
+            return response()->json([
+                'success' => false,
+                'error'   => 'Erro ao processar lote: ' . $e->getMessage()
+            ], 500);
+        }
     }
 }
 
