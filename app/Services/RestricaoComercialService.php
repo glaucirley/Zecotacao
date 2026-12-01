@@ -345,11 +345,18 @@ class RestricaoComercialService
                 continue;
             }
 
-            if ($batchMap !== null && isset($batchMap[$codProd])) {
-                // Resolução instantânea: produto consta explicitamente no lote de restrições
-                $res = $batchMap[$codProd];
+            if ($batchMap !== null) {
+                // Resolução instantânea em lote: se está no mapa, é 'B'; caso contrário está liberado ('L'),
+                // evitando N+1 roundtrips individuais ao Oracle durante a criação/envio da cotação
+                $res = $batchMap[$codProd] ?? [
+                    'efeito' => 'L',
+                    'fonte' => null,
+                    'msg_vendedor' => null,
+                    'msg_cliente' => null,
+                    'sucesso_consulta' => true,
+                ];
             } else {
-                // Consulta item a item via Oracle VALIDA (garante que regras por marca AD_EXCMARCA e produto AD_EXCPRODUTO sejam checadas)
+                // Fallback item a item via Oracle VALIDA_ITEM somente quando a consulta em lote falhar
                 $res = $this->validarItem($codVend, $codParc, $codProd, $canal);
             }
 

@@ -40,6 +40,7 @@ class SyncPartnerSellersCommand extends Command
             $result = $db->syncAllPartnerSellers($specificCod);
 
             if ($result['success']) {
+                \Illuminate\Support\Facades\Cache::increment('partners_cache_version');
                 $this->info("✓ Sincronização concluída com sucesso!");
                 $this->info("  Total de registros analisados no Oracle: {$result['total_oracle']}");
                 $this->info("  Total de clientes atualizados no Zé Cotação: {$result['count']}");

@@ -28,8 +28,9 @@ class PartnerController extends Controller
 
             $restringir = filter_var(\App\Models\ParametroSistema::getVal('RESTRINGIR_CLIENTES_POR_REPRESENTANTE', true), FILTER_VALIDATE_BOOLEAN);
             $userScope = $user ? ($user->papel . '_' . ($user->codigo_sankhya ?: $user->id) . '_' . ($restringir ? '1' : '0')) : 'all';
+            $cacheVer = (int) Cache::get('partners_cache_version', 1);
 
-            $cacheKey = 'partners_search_v9_' . md5($userScope . '_' . mb_strtolower($search) . '_' . ($status ?? '') . '_' . $limit);
+            $cacheKey = "partners_search_v9_{$cacheVer}_" . md5($userScope . '_' . mb_strtolower($search) . '_' . ($status ?? '') . '_' . $limit);
 
             $partners = Cache::remember($cacheKey, 60, function () use ($search, $status, $limit, $user, $restringir) {
                 // Checagem segura e em cache de colunas opcionais
@@ -373,11 +374,32 @@ class PartnerController extends Controller
         }
 
         try {
+            $artisanPath = base_path('artisan');
+            $phpBin = PHP_BINARY ?: 'php';
+
+            if (PHP_OS_FAMILY !== 'Windows' && function_exists('exec')) {
+                $logFile = storage_path('logs/sync-vendedores.log');
+                $cmd = sprintf(
+                    'nohup %s %s sankhya:sync-vendedores >> %s 2>&1 &',
+                    escapeshellarg($phpBin),
+                    escapeshellarg($artisanPath),
+                    escapeshellarg($logFile)
+                );
+                @exec($cmd);
+
+                return response()->json([
+                    'success' => true,
+                    'async' => true,
+                    'message' => 'Sincronização de vendedores iniciada em segundo plano! Os clientes serão atualizados em alguns instantes sem travar a tela.'
+                ], 202);
+            }
+
+            // Fallback síncrono (ex.: ambiente Windows local)
             $sankhyaDb = app(\App\Services\SankhyaDatabaseService::class);
             $res = $sankhyaDb->syncAllPartnerSellers();
 
             if ($res['success']) {
-                \Illuminate\Support\Facades\Cache::flush();
+                Cache::increment('partners_cache_version');
 
                 return response()->json([
                     'success' => true,
@@ -392,7 +414,7 @@ class PartnerController extends Controller
             ], 422);
 
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error("Falha ao sincronizar vendedores de clientes: " . $e->getMessage());
+            Log::error("Falha ao sincronizar vendedores de clientes: " . $e->getMessage());
             return response()->json([
                 'success' => false,
                 'error' => 'Erro ao sincronizar vendedores: ' . $e->getMessage()

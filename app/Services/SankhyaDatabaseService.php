@@ -325,11 +325,23 @@ class SankhyaDatabaseService
             ['prefix' => false, 'col' => 'PAR.CODTAB AS CODTAB_PARC, NULL AS CODTAB_REGIAO', 'desc' => 'TGFPAR.CODTAB only (no prefix)'],
         ];
 
-        foreach ($strategies as $strat) {
+        $cachedIdx = Cache::get('sankhya_fetch_partners_strategy_idx');
+        $orderedIndices = array_keys($strategies);
+        if ($cachedIdx !== null && isset($strategies[$cachedIdx])) {
+            $orderedIndices = array_unique(array_merge([$cachedIdx], $orderedIndices));
+        }
+
+        foreach ($orderedIndices as $idx) {
+            $strat = $strategies[$idx];
             try {
                 $sql = $this->getPartnerBaseSql($strat['prefix'], $strat['col']) . " WHERE PAR.CLIENTE = 'S' AND PAR.ATIVO = 'S'";
-                return $conn->query($sql)->fetchAll();
+                $rows = $conn->query($sql)->fetchAll();
+                Cache::put('sankhya_fetch_partners_strategy_idx', $idx, now()->addDays(7));
+                return $rows;
             } catch (\PDOException $e) {
+                if ($cachedIdx === $idx) {
+                    Cache::forget('sankhya_fetch_partners_strategy_idx');
+                }
                 Log::warning("Sankhya Service - fetchPartners [{$strat['desc']}] failed: " . $e->getMessage());
             }
         }
@@ -633,12 +645,25 @@ class SankhyaDatabaseService
             "SELECT PAR.CODPARC, REG.CODTAB, PAR.CODREG FROM TGFPAR PAR JOIN TSIREG REG ON PAR.CODREG = REG.CODREG WHERE REG.CODTAB IS NOT NULL",
         ];
 
+        $cachedRegIdx = Cache::get('sankhya_region_tables_strategy_idx');
+        $orderedRegIndices = array_keys($queries);
+        if ($cachedRegIdx !== null && isset($queries[$cachedRegIdx])) {
+            $orderedRegIndices = array_unique(array_merge([$cachedRegIdx], $orderedRegIndices));
+        }
+
         $rows = [];
-        foreach ($queries as $sql) {
+        foreach ($orderedRegIndices as $idx) {
+            $sql = $queries[$idx];
             try {
                 $rows = $conn->query($sql)->fetchAll();
-                if (!empty($rows)) break;
+                if (!empty($rows)) {
+                    Cache::put('sankhya_region_tables_strategy_idx', $idx, now()->addDays(7));
+                    break;
+                }
             } catch (\Throwable $e) {
+                if ($cachedRegIdx === $idx) {
+                    Cache::forget('sankhya_region_tables_strategy_idx');
+                }
                 Log::warning("syncAllPartnerRegionTables query failed: " . $e->getMessage());
             }
         }

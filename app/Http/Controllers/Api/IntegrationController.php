@@ -360,7 +360,33 @@ class IntegrationController extends Controller
             $plainToken = bin2hex(random_bytes(32));
             $resolvedRep = null;
 
-            $quote = DB::transaction(function () use ($data, $plainToken, &$resolvedRep, $request, $lockedStatuses) {
+            static $hasRestrCols = null;
+            if ($hasRestrCols === null) {
+                $hasRestrCols = \Illuminate\Support\Facades\Schema::hasColumn('cotacao_itens', 'restricao_efeito');
+            }
+
+            // Pré-aquecimento de entidades via Oracle FORA da transação MySQL (evita segurar lockForUpdate durante I/O de rede)
+            $repCodePre = trim((string)($data['representante']['codigo_sankhya'] ?? ''));
+            $partnerCodePre = trim((string)($data['parceiro']['codigo_sankhya'] ?? ''));
+            if ($repCodePre !== '' && !User::where('codigo_sankhya', $repCodePre)->exists()) {
+                try {
+                    resolve(\App\Services\SankhyaDatabaseService::class)->syncRepresentativeByCode($repCodePre);
+                } catch (\Throwable $e) {}
+            }
+            if ($partnerCodePre !== '' && !Parceiro::where('codigo_sankhya', $partnerCodePre)->exists()) {
+                try {
+                    resolve(\App\Services\SankhyaDatabaseService::class)->syncPartnerByCode($partnerCodePre);
+                } catch (\Throwable $e) {}
+            }
+
+            // Pré-aquecimento do lote de restrições comerciais em cache fora da transação
+            if ($hasRestrCols && $repCodePre !== '' && $partnerCodePre !== '') {
+                try {
+                    app(\App\Services\RestricaoComercialService::class)->produtosRestritos($repCodePre, $partnerCodePre, 'N8N');
+                } catch (\Throwable $e) {}
+            }
+
+            $quote = DB::transaction(function () use ($data, $plainToken, &$resolvedRep, $request, $lockedStatuses, $hasRestrCols) {
                 // Re-consulta com lockForUpdate para segurança máxima de concorrência
                 $existingQuote = Cotacao::where('numero', $data['numero'])->lockForUpdate()->first();
                 if ($existingQuote && in_array($existingQuote->status, $lockedStatuses)) {
@@ -696,8 +722,6 @@ class IntegrationController extends Controller
                         ? (float)$item['subtotal']
                         : ceil(round(round($qtd * ($precoProposto > 0 ? $precoProposto : $precoSugerido), 4) * 100, 2)) / 100;
 
-                    $hasRestrCols = \Illuminate\Support\Facades\Schema::hasColumn('cotacao_itens', 'restricao_efeito');
-
                     $itemDataToCreate = [
                         'cotacao_id' => $quote->id,
                         'produto_id' => $prodId,
@@ -762,7 +786,7 @@ class IntegrationController extends Controller
 
                 // 6.1 Validate Commercial Restrictions (AD_EXCPRODUTO e AD_EXCMARCA)
                 // Revalida sempre todos os itens com validarCotacao conforme especificação técnica
-                if (\Illuminate\Support\Facades\Schema::hasColumn('cotacao_itens', 'restricao_efeito')) {
+                if ($hasRestrCols) {
                     try {
                         $restricaoService = app(\App\Services\RestricaoComercialService::class);
                         $restricaoService->validarCotacao($quote, 'N8N');
@@ -770,7 +794,7 @@ class IntegrationController extends Controller
                         \Illuminate\Support\Facades\Log::warning("Falha ao validar restrições comerciais na importação N8N: " . $e->getMessage());
                     }
                 }
-                $restrictedCount = \Illuminate\Support\Facades\Schema::hasColumn('cotacao_itens', 'restricao_efeito') 
+                $restrictedCount = $hasRestrCols
                     ? $quote->itensRestritos()->count() 
                     : 0;
 
