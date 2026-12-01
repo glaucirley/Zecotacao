@@ -8,116 +8,136 @@ use Illuminate\Console\Command;
 
 class RevalidarRestricoesCotacoesCommand extends Command
 {
+    /**
+     * The name and signature of the console command.
+     *
+     * @var string
+     */
     protected $signature = 'cotacoes:revalidar-restricoes
-                            {--cotacao= : Número da cotação específica (ex: COT-2026-000083)}
-                            {--id= : ID da cotação específica}
-                            {--canal=ZC : Canal de consulta (ZC ou N8N)}
-                            {--limite=200 : Limite máximo de cotações a revalidar}';
+                            {--days=7 : Quantidade de dias recentes para analisar}
+                            {--cotacao= : Número específico da cotação (ex: COT-2026-000120)}
+                            {--apply : Aplica o bloqueio (restricao_efeito=B) e recálculo de totais nas cotações ainda não faturadas}';
 
-    protected $description = 'Revalida as restrições comerciais (Oracle AD_PKG_ZC_REGRAS) de todas as cotações ou de uma cotação específica';
+    /**
+     * The console command description.
+     *
+     * @var string
+     */
+    protected $description = 'Audita e revalida restrições comerciais (AD_EXCMARCA / AD_EXCPRODUTO) em cotações recentes sem excluir dados';
 
-    public function handle(RestricaoComercialService $restricaoService)
+    /**
+     * Execute the console command.
+     */
+    public function handle(RestricaoComercialService $restricaoService): int
     {
-        $cotacaoNum = $this->option('cotacao');
-        $cotacaoId = $this->option('id');
-        $canal = (string)$this->option('canal') ?: 'ZC';
-        $limite = (int)$this->option('limite') ?: 200;
+        $days = max(1, (int)$this->option('days'));
+        $cotacaoNum = trim((string)$this->option('cotacao'));
+        $apply = (bool)$this->option('apply');
+
+        $editableStatuses = ['EM_CRIACAO', 'RASCUNHO', 'AGUARDANDO_GESTOR', 'COM_DIRETOR', 'APROVADA'];
+        $ignoredStatuses = ['CANCELADA', 'PERDIDA', 'EXPIRADA'];
 
         $query = Cotacao::with(['parceiro', 'representante', 'itens.produto'])
-            ->orderBy('id', 'desc');
+            ->whereNotIn('status', $ignoredStatuses)
+            ->orderByDesc('id');
 
-        if (!empty($cotacaoId)) {
-            $query->where('id', $cotacaoId);
-        } elseif (!empty($cotacaoNum)) {
+        if ($cotacaoNum !== '') {
             $query->where('numero', $cotacaoNum);
         } else {
-            $query->limit($limite);
+            $query->where('created_at', '>=', now()->subDays($days));
         }
 
         $quotes = $query->get();
 
         if ($quotes->isEmpty()) {
-            $this->warn("Nenhuma cotação encontrada para revalidação.");
-            return Command::SUCCESS;
+            $this->info('Nenhuma cotação encontrada para os critérios informados.');
+            return self::SUCCESS;
         }
 
-        $this->info("================================================================================");
-        $this->info(" REVALIDAÇÃO DE RESTRIÇÕES COMERCIAIS (AD_PKG_ZC_REGRAS)");
-        $this->info(" Processando " . $quotes->count() . " cotação(ões)...");
-        $this->info("================================================================================");
+        $this->info(sprintf(
+            'Analisando %d cotação(ões) (%s)...',
+            $quotes->count(),
+            $apply ? 'MODO APLICAR' : 'MODO SIMULAÇÃO / SOMENTE LEITURA'
+        ));
 
-        $totalItens = 0;
-        $totalBloqueados = 0;
-        $totalLiberados = 0;
-        $cotacoesComBloqueio = 0;
-        $falhasConexao = 0;
-
-        $bar = $this->output->createProgressBar($quotes->count());
-        $bar->start();
-
-        $detalhesBloqueados = [];
+        $affectedQuotes = 0;
+        $updatedQuotes = 0;
+        $lockedQuotesToReview = 0;
 
         foreach ($quotes as $quote) {
-            $res = $restricaoService->validarCotacao($quote, $canal);
-
-            if ($res['erro_conexao'] ?? false) {
-                $falhasConexao++;
+            $codVend = trim((string)($quote->representante?->codigo_sankhya ?: $quote->parceiro?->vendedor_1_codigo ?: ''));
+            $codParc = trim((string)($quote->parceiro?->codigo_sankhya ?? ''));
+            if ($codVend === '' || $codParc === '') {
+                continue;
             }
 
-            $itensQuote = $quote->itens;
-            foreach ($itensQuote as $item) {
+            $canal = ($quote->origem === 'whatsapp_ia') ? 'N8N' : 'ZC';
+            $foundRestricted = [];
+
+            foreach ($quote->itens as $item) {
                 if ($item->nao_encontrado && empty($item->produto_id)) {
                     continue;
                 }
-                $totalItens++;
-                if ($item->restricao_efeito === 'B') {
-                    $totalBloqueados++;
-                    $detalhesBloqueados[] = [
-                        'cotacao'   => $quote->numero,
-                        'cliente'   => $quote->parceiro?->codigo_sankhya . ' - ' . substr($quote->parceiro?->razao_social ?? '', 0, 25),
-                        'codprod'   => $item->produto?->codigo_sankhya,
-                        'descricao' => substr($item->produto?->descricao ?? $item->descricao_original ?? '', 0, 30),
-                        'fonte'     => $item->restricao_fonte,
-                        'motivo'    => substr($item->restricao_msg_vendedor ?? '', 0, 35),
+                $codProd = trim((string)($item->produto?->codigo_sankhya ?? ''));
+                if ($codProd === '') {
+                    continue;
+                }
+
+                $res = $restricaoService->validarItem($codVend, $codParc, $codProd, $canal);
+                if (!empty($res['sucesso_consulta']) && ($res['efeito'] ?? 'L') === 'B') {
+                    $foundRestricted[] = [
+                        'codprod' => $codProd,
+                        'descricao' => $item->produto?->descricao ?? $item->descricao_original ?? '-',
+                        'fonte' => $res['fonte'] ?? 'RESTRICAO',
+                        'msg' => $res['msg_vendedor'] ?? 'Restrito comercialmente',
+                        'ja_marcado' => ($item->restricao_efeito === 'B'),
                     ];
-                } else {
-                    $totalLiberados++;
                 }
             }
 
-            if (!empty($res['bloqueados'])) {
-                $cotacoesComBloqueio++;
+            if (empty($foundRestricted)) {
+                continue;
             }
 
-            $bar->advance();
-        }
+            $affectedQuotes++;
+            $this->newLine();
+            $this->warn(sprintf(
+                '[%s] Status: %s | Cliente: %s (%s) | Vendedor: %s',
+                $quote->numero,
+                $quote->status,
+                $quote->parceiro?->razao_social ?? '-',
+                $codParc,
+                $quote->representante?->nome ?? $codVend
+            ));
 
-        $bar->finish();
-        $this->line("\n");
-
-        $this->info("================================================================================");
-        $this->info(" RESUMO DO PROCESSAMENTO");
-        $this->info("================================================================================");
-        $this->line(" Cotações Processadas : <comment>" . $quotes->count() . "</comment>");
-        $this->line(" Total de Itens       : <comment>{$totalItens}</comment>");
-        $this->line(" Itens Bloqueados (B) : <error>{$totalBloqueados}</error>");
-        $this->line(" Itens Liberados (L)  : <info>{$totalLiberados}</info>");
-        $this->line(" Cotações c/ Bloqueio : <comment>{$cotacoesComBloqueio}</comment>");
-        if ($falhasConexao > 0) {
-            $this->error(" Falhas de Conexão    : {$falhasConexao}");
-        }
-        $this->line("--------------------------------------------------------------------------------");
-
-        if (!empty($detalhesBloqueados)) {
-            $this->warn("\nITENS BLOQUEADOS IDENTIFICADOS:");
-            $this->table(['Cotação', 'Cliente', 'Cód Prod', 'Descrição', 'Fonte', 'Motivo'], array_slice($detalhesBloqueados, 0, 20));
-            if (count($detalhesBloqueados) > 20) {
-                $this->comment("... e mais " . (count($detalhesBloqueados) - 20) . " itens bloqueados.");
+            foreach ($foundRestricted as $r) {
+                $flag = $r['ja_marcado'] ? 'já marcado' : 'ESTAVA LIBERADO';
+                $this->line("  - {$r['codprod']} | {$r['descricao']} | {$r['fonte']} ({$flag}): {$r['msg']}");
             }
-        } else {
-            $this->info("\nNenhum item bloqueado entre os processados.");
+
+            if ($apply) {
+                if (in_array($quote->status, $editableStatuses, true)) {
+                    $restricaoService->validarCotacao($quote, $canal);
+                    $updatedQuotes++;
+                    $this->info("  -> Atualizada: itens marcados com restrição e totais recalculados.");
+                } else {
+                    $lockedQuotesToReview++;
+                    $this->error("  -> Não alterada automaticamente (status {$quote->status} já finalizado/faturado). Revisar manualmente.");
+                }
+            }
         }
 
-        return Command::SUCCESS;
+        $this->newLine();
+        $this->info("Resumo: {$affectedQuotes} cotação(ões) com itens restritos encontrada(s).");
+        if ($apply) {
+            $this->info("Atualizadas automaticamente: {$updatedQuotes}.");
+            if ($lockedQuotesToReview > 0) {
+                $this->warn("Já finalizadas/faturadas (revisão manual): {$lockedQuotesToReview}.");
+            }
+        } elseif ($affectedQuotes > 0) {
+            $this->comment('Para aplicar a correção nas cotações ainda não faturadas, execute novamente com --apply.');
+        }
+
+        return self::SUCCESS;
     }
 }
