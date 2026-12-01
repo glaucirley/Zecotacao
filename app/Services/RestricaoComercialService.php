@@ -20,11 +20,11 @@ class RestricaoComercialService
     }
 
     /**
-     * Chave de cache para produtos restritos por par vendedor + cliente.
+     * Chave de cache para produtos restritos por par vendedor + cliente + canal.
      */
-    public function getCacheKey(string $codVend, string $codParc): string
+    public function getCacheKey(string $codVend, string $codParc, string $canal = 'ZC'): string
     {
-        return "restricoes:{$codVend}:{$codParc}";
+        return "restricoes:" . trim($codVend) . ":" . trim($codParc) . ":" . trim($canal);
     }
 
     /**
@@ -38,11 +38,15 @@ class RestricaoComercialService
      */
     public function produtosRestritos(string $codVend, string $codParc, string $canal = 'ZC'): ?array
     {
+        $codVend = trim($codVend);
+        $codParc = trim($codParc);
+        $canal = trim($canal) ?: 'ZC';
+
         if (empty($codVend) || empty($codParc)) {
             return [];
         }
 
-        $cacheKey = $this->getCacheKey($codVend, $codParc);
+        $cacheKey = $this->getCacheKey($codVend, $codParc, $canal);
 
         if (Cache::has($cacheKey)) {
             $cached = Cache::get($cacheKey);
@@ -86,9 +90,8 @@ class RestricaoComercialService
         } catch (\Throwable $e) {
             $elapsed = round(microtime(true) - $t0, 3);
             Log::warning("RestricaoComercialService::produtosRestritos falhou após {$elapsed}s para VEND={$codVend}, PARC={$codParc}: " . $e->getMessage());
-            // Em caso de falha de conexão com o Oracle, memoriza temporariamente por 120s para não travar a digitação do usuário a cada tecla
-            Cache::put($cacheKey, [], 120);
-            return null; // Retorna null indicando falha na consulta em lote para forçar fallback
+            // Nunca gravar array vazio no cache em caso de falha do Oracle para evitar falso-negativo nas validações seguintes
+            return null; // Retorna null indicando falha na consulta em lote para forçar fallback / bloqueio seguro
         }
     }
 
@@ -123,6 +126,11 @@ class RestricaoComercialService
      */
     public function validarItem(string $codVend, string $codParc, string $codProd, string $canal = 'ZC'): array
     {
+        $codVend = trim($codVend);
+        $codParc = trim($codParc);
+        $codProd = trim($codProd);
+        $canal = trim($canal) ?: 'ZC';
+
         $defaultLiberado = [
             'efeito' => 'L',
             'fonte' => null,
@@ -280,12 +288,12 @@ class RestricaoComercialService
     {
         $quote->loadMissing(['parceiro', 'representante', 'itens.produto']);
 
-        $codVend = $quote->representante?->codigo_sankhya;
+        $codVend = trim((string)($quote->representante?->codigo_sankhya ?? ''));
         if (empty($codVend)) {
-            $codVend = $quote->parceiro?->vendedor_1_codigo;
+            $codVend = trim((string)($quote->parceiro?->vendedor_1_codigo ?? ''));
         }
 
-        $codParc = $quote->parceiro?->codigo_sankhya;
+        $codParc = trim((string)($quote->parceiro?->codigo_sankhya ?? ''));
 
         if (empty($codVend)) {
             return [
@@ -345,18 +353,12 @@ class RestricaoComercialService
                 continue;
             }
 
-            if ($batchMap !== null) {
-                // Resolução instantânea em lote: se está no mapa, é 'B'; caso contrário está liberado ('L'),
-                // evitando N+1 roundtrips individuais ao Oracle durante a criação/envio da cotação
-                $res = $batchMap[$codProd] ?? [
-                    'efeito' => 'L',
-                    'fonte' => null,
-                    'msg_vendedor' => null,
-                    'msg_cliente' => null,
-                    'sucesso_consulta' => true,
-                ];
+            if ($batchMap !== null && isset($batchMap[$codProd])) {
+                // Fast-path positivo: produto consta explicitamente no lote de restrições
+                $res = $batchMap[$codProd];
             } else {
-                // Fallback item a item via Oracle VALIDA_ITEM somente quando a consulta em lote falhar
+                // Validação obrigatória via Oracle VALIDA/VALIDA_ITEM (com cache de 1h por item)
+                // Garante que regras por marca (AD_EXCMARCA), produto (AD_EXCPRODUTO) e vendedor sejam sempre conferidas
                 $res = $this->validarItem($codVend, $codParc, $codProd, $canal);
             }
 
