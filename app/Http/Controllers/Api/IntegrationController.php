@@ -579,6 +579,7 @@ class IntegrationController extends Controller
                 $resolvedProductsCache = [];
                 $registeredMissingCodes = [];
                 $unfoundItemCodes = [];
+                $inactiveItemCodes = [];
 
                 foreach ($data['itens'] as $idx => $item) {
                     $itemCode = trim((string)($item['codigo_sankhya'] ?? ''));
@@ -607,18 +608,25 @@ class IntegrationController extends Controller
                     } else {
                         $product = $localProducts[$itemCode] ?? null;
 
-                        // A. If not in local DB, attempt Sankhya sync
-                        if (!$product) {
+                        // A. If not in local DB or explicitly inactive locally, verify in Sankhya
+                        if (!$product || $product->ativo === false) {
                             try {
                                 $sankhyaDb = resolve(\App\Services\SankhyaDatabaseService::class);
-                                $product = $sankhyaDb->syncProductByCode($itemCode);
+                                $syncedProd = $sankhyaDb->syncProductByCode($itemCode);
+                                if ($syncedProd) {
+                                    $product = $syncedProd;
+                                }
                             } catch (\Throwable $e) {
-                                $product = null;
+                                // Keep current state
                             }
                         }
 
-                        // B. If product does NOT exist anywhere, register in ProdutoNaoEncontrado (NÃO criar produto dummy no cadastro!)
-                        if (!$product) {
+                        // B. Reject inactive/blocked products (ativo === false) from being quoted
+                        if ($product && $product->ativo === false) {
+                            $inactiveItemCodes[$itemKey] = true;
+                            $product = null;
+                        } elseif (!$product) {
+                            // C. If product does NOT exist anywhere, register in ProdutoNaoEncontrado
                             $unfoundItemCodes[$itemKey] = true;
                             $rawDesc = trim((string)($item['descricao_original'] ?? ($item['descricao'] ?? ('Produto ' . $itemCode))));
                             if (!isset($registeredMissingCodes[$rawDesc])) {
@@ -702,25 +710,32 @@ class IntegrationController extends Controller
 
                 // 6. Recreate Quote Items
                 $unfoundCount = 0;
+                $inactiveCount = 0;
                 foreach ($data['itens'] as $idx => $item) {
                     $itemCode = trim((string)($item['codigo_sankhya'] ?? ''));
                     $isCodeMissing = ($itemCode === '' || $itemCode === '0' || strtolower($itemCode) === 'null' || strtolower($itemCode) === 'n/a' || str_starts_with($itemCode, 'SEM_CODIGO'));
                     $itemKey = $isCodeMissing ? ('UNFOUND_ITEM_' . $idx) : $itemCode;
 
                     $prodId = $productIdsMap[$itemKey] ?? null;
-                    $isUnfound = empty($prodId) || !empty($item['nao_encontrado']) || $isCodeMissing || isset($unfoundItemCodes[$itemKey]);
-                    if ($isUnfound) {
+                    $isInactive = isset($inactiveItemCodes[$itemKey]);
+                    $isUnfound = empty($prodId) || !empty($item['nao_encontrado']) || $isCodeMissing || isset($unfoundItemCodes[$itemKey]) || $isInactive;
+                    if ($isInactive) {
+                        $inactiveCount++;
+                        $prodId = null;
+                    } elseif ($isUnfound) {
                         $unfoundCount++;
                         $prodId = null; // Garantir explicitamente produto_id NULL para itens não encontrados
                     }
 
                     $qtd = (float)($item['qtd'] ?? 0);
-                    $precoSugerido = (float)($item['preco_unit_sugerido'] ?? 0.00);
-                    $precoMinimo = (float)($item['preco_minimo'] ?? 0.00);
-                    $precoProposto = (float)($item['preco_unit_proposto'] ?? 0.00);
-                    $itemSubtotal = (isset($item['subtotal']) && (float)$item['subtotal'] > 0)
-                        ? (float)$item['subtotal']
-                        : ceil(round(round($qtd * ($precoProposto > 0 ? $precoProposto : $precoSugerido), 4) * 100, 2)) / 100;
+                    $precoSugerido = $isInactive ? 0.00 : (float)($item['preco_unit_sugerido'] ?? 0.00);
+                    $precoMinimo = $isInactive ? 0.00 : (float)($item['preco_minimo'] ?? 0.00);
+                    $precoProposto = $isInactive ? 0.00 : (float)($item['preco_unit_proposto'] ?? 0.00);
+                    $itemSubtotal = $isInactive
+                        ? 0.00
+                        : ((isset($item['subtotal']) && (float)$item['subtotal'] > 0)
+                            ? (float)$item['subtotal']
+                            : ceil(round(round($qtd * ($precoProposto > 0 ? $precoProposto : $precoSugerido), 4) * 100, 2)) / 100);
 
                     $itemDataToCreate = [
                         'cotacao_id' => $quote->id,
@@ -742,7 +757,9 @@ class IntegrationController extends Controller
                         'descricao_original' => !empty(trim((string)($item['descricao_original'] ?? '')))
                             ? trim((string)$item['descricao_original'])
                             : (!empty(trim((string)($item['descricao'] ?? ''))) ? trim((string)$item['descricao']) : null),
-                        'observacao_ia' => $item['observacao_ia'] ?? ($isUnfound ? 'Item não identificado automaticamente no catálogo Sankhya' : null),
+                        'observacao_ia' => $isInactive
+                            ? "Produto '{$itemCode}' está inativo/bloqueado no catálogo e não pode ser cotado."
+                            : ($item['observacao_ia'] ?? ($isUnfound ? 'Item não identificado automaticamente no catálogo Sankhya' : null)),
                     ];
 
                     if ($hasRestrCols) {
@@ -786,11 +803,19 @@ class IntegrationController extends Controller
 
                 // 6.1 Validate Commercial Restrictions (AD_EXCPRODUTO e AD_EXCMARCA)
                 // Revalida sempre todos os itens com validarCotacao conforme especificação técnica
+                $restricaoFalhouConexao = false;
                 if ($hasRestrCols) {
                     try {
+                        $quote->unsetRelation('itens');
                         $restricaoService = app(\App\Services\RestricaoComercialService::class);
-                        $restricaoService->validarCotacao($quote, 'N8N');
+                        $resValidacao = $restricaoService->validarCotacao($quote, 'N8N');
+                        if (!empty($resValidacao['erro_conexao'])) {
+                            $restricaoFalhouConexao = true;
+                        }
                     } catch (\Throwable $e) {
+                        $restricaoFalhouConexao = true;
+                        $quote->restricoes_validadas = false;
+                        $quote->save();
                         \Illuminate\Support\Facades\Log::warning("Falha ao validar restrições comerciais na importação N8N: " . $e->getMessage());
                     }
                 }
@@ -807,8 +832,14 @@ class IntegrationController extends Controller
                 if ($unfoundCount > 0) {
                     $cond .= " ({$unfoundCount} item(ns) não encontrado(s) pela IA aguardando inclusão manual)";
                 }
+                if ($inactiveCount > 0) {
+                    $cond .= " ({$inactiveCount} produto(s) inativo(s)/bloqueado(s) no catálogo impedido(s) de cotação)";
+                }
                 if ($restrictedCount > 0) {
                     $cond .= " ({$restrictedCount} item(ns) com restrição comercial não permitido(s) para este cliente)";
+                }
+                if ($restricaoFalhouConexao) {
+                    $cond .= " (Atenção: falha ao consultar restrições no Oracle; validação pendente antes do envio)";
                 }
                 
                 CotacaoHistorico::create([
@@ -824,8 +855,14 @@ class IntegrationController extends Controller
                 if ($unfoundCount > 0) {
                     $notifMsg .= " Atenção: {$unfoundCount} item(ns) solicitado(s) pelo cliente não foram encontrados pela IA e aguardam sua inclusão manual.";
                 }
+                if ($inactiveCount > 0) {
+                    $notifMsg .= " Atenção: {$inactiveCount} item(ns) solicitado(s) estão inativos/bloqueados no catálogo e não foram precificados.";
+                }
                 if ($restrictedCount > 0) {
                     $notifMsg .= " Atenção: {$restrictedCount} item(ns) possuem restrições comerciais para este cliente e precisam ser removidos antes do envio.";
+                }
+                if ($restricaoFalhouConexao) {
+                    $notifMsg .= " Atenção: não foi possível validar as restrições comerciais no Sankhya na chegada; o sistema revalidará antes do envio.";
                 }
                 \App\Models\Notificacao::create([
                     'usuario_id' => $representative->id,
