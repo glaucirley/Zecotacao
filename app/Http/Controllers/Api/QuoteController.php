@@ -265,6 +265,52 @@ class QuoteController extends Controller
                     throw new \InvalidArgumentException("Tabela de preços inexistente: A região deste cliente{$regDesc} não possui tabela de preços vinculada na tabela TSIREG do Sankhya. Não é possível gerar cotação.");
                 }
 
+                // Validação Preventiva Obrigatória de Restrições Comerciais (AD_EXCPRODUTO e AD_EXCMARCA)
+                $repUser = \App\Models\User::find($repId);
+                $codvend = trim((string)($repUser?->codigo_sankhya ?: $partner->vendedor_1_codigo ?: $user->codigo_sankhya ?? ''));
+                $codparc = trim((string)($partner->codigo_sankhya ?? ''));
+
+                if ($codvend === '' || $codparc === '') {
+                    return response()->json([
+                        'error' => 'VENDEDOR_SEM_CODIGO_SANKHYA',
+                        'message' => 'Não foi possível validar as restrições comerciais porque o vendedor ou o cliente não possui código Sankhya cadastrado.'
+                    ], 422);
+                }
+
+                $restricaoService = app(\App\Services\RestricaoComercialService::class);
+                $itensBloqueados = [];
+
+                foreach ($request->input('itens') as $itemData) {
+                    $prodCheck = \App\Models\Produto::findOrFail($itemData['produto_id']);
+                    $codprod = trim((string)($prodCheck->codigo_sankhya ?? ''));
+                    if ($codprod === '') {
+                        continue;
+                    }
+
+                    $resRestricao = $restricaoService->validarItem($codvend, $codparc, $codprod, 'ZC');
+                    if (empty($resRestricao['sucesso_consulta'])) {
+                        return response()->json([
+                            'error' => 'RESTRICAO_ERRO_CONEXAO',
+                            'message' => 'Não foi possível validar as restrições comerciais no Sankhya no momento. Tente novamente em instantes.'
+                        ], 422);
+                    }
+
+                    if (($resRestricao['efeito'] ?? 'L') === 'B') {
+                        $motivo = $resRestricao['msg_vendedor'] ?? 'Produto não permitido para este cliente/vendedor pelas regras comerciais.';
+                        $fonte = $resRestricao['fonte'] ?? 'RESTRICAO';
+                        $itensBloqueados[] = "\"{$prodCheck->descricao}\" ({$fonte}: {$motivo})";
+                    }
+                }
+
+                if (!empty($itensBloqueados)) {
+                    $lista = implode('; ', $itensBloqueados);
+                    return response()->json([
+                        'error' => 'PRODUTO_RESTRITO',
+                        'message' => "Inclusão bloqueada por restrição comercial (AD_EXCMARCA / AD_EXCPRODUTO): {$lista}. Remova o(s) item(ns) para prosseguir.",
+                        'itens_restritos' => $itensBloqueados,
+                    ], 422);
+                }
+
                 // Generate sequential number: COT-YYYY-XXXXXX
                 $num = Cotacao::generateNextNumero();
                 
@@ -785,14 +831,28 @@ class QuoteController extends Controller
         }
 
         // Validação de Restrição Comercial (AD_EXCPRODUTO e AD_EXCMARCA)
-        $codvend = $quote->representante?->codigo_sankhya ?? auth()->user()?->codigo_sankhya;
-        $codparc = $quote->parceiro?->codigo_sankhya;
-        $codprod = $produto->codigo_sankhya;
+        $codvend = trim((string)($quote->representante?->codigo_sankhya ?: $quote->parceiro?->vendedor_1_codigo ?: auth()->user()?->codigo_sankhya ?? ''));
+        $codparc = trim((string)($quote->parceiro?->codigo_sankhya ?? ''));
+        $codprod = trim((string)($produto->codigo_sankhya ?? ''));
 
-        if (!empty($codvend) && !empty($codparc) && !empty($codprod)) {
+        if ($codvend === '' || $codparc === '') {
+            return response()->json([
+                'error' => 'VENDEDOR_SEM_CODIGO_SANKHYA',
+                'message' => 'Não foi possível validar as restrições comerciais porque o vendedor ou o cliente não possui código Sankhya cadastrado.'
+            ], 422);
+        }
+
+        if ($codprod !== '') {
             try {
                 $restricaoService = app(\App\Services\RestricaoComercialService::class);
                 $resRestricao = $restricaoService->validarItem($codvend, $codparc, $codprod, 'ZC');
+
+                if (empty($resRestricao['sucesso_consulta'])) {
+                    return response()->json([
+                        'error' => 'RESTRICAO_ERRO_CONEXAO',
+                        'message' => 'Não foi possível validar as restrições comerciais no Sankhya no momento. Por favor, tente novamente.'
+                    ], 422);
+                }
 
                 if (($resRestricao['efeito'] ?? 'L') === 'B') {
                     $motivoBloqueio = $resRestricao['msg_vendedor'] ?? 'Produto não permitido para este cliente pelas regras comerciais.';
@@ -819,6 +879,10 @@ class QuoteController extends Controller
                 }
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning("Falha na validação de restrição do item: " . $e->getMessage());
+                return response()->json([
+                    'error' => 'RESTRICAO_ERRO_CONEXAO',
+                    'message' => 'Não foi possível validar as restrições comerciais no Sankhya no momento. Por favor, tente novamente.'
+                ], 422);
             }
         }
 
@@ -1676,27 +1740,32 @@ class QuoteController extends Controller
             $quoteForFilter = Cotacao::findQuoteByRepresentativeToken($request->route('token'));
         }
         if ($quoteForFilter) {
-            $codvend = $quoteForFilter->representante?->codigo_sankhya;
-            $codparc = $quoteForFilter->parceiro?->codigo_sankhya;
+            $codvend = trim((string)($quoteForFilter->representante?->codigo_sankhya ?: $quoteForFilter->parceiro?->vendedor_1_codigo ?? ''));
+            $codparc = trim((string)($quoteForFilter->parceiro?->codigo_sankhya ?? ''));
         }
+        $parceiroFiltro = null;
         if (empty($codparc) && $request->filled('parceiro_id')) {
-            $parceiro = \App\Models\Parceiro::find($request->input('parceiro_id'));
-            $codparc = $parceiro?->codigo_sankhya;
+            $parceiroFiltro = \App\Models\Parceiro::find($request->input('parceiro_id'));
+            $codparc = trim((string)($parceiroFiltro?->codigo_sankhya ?? ''));
         }
         if (empty($codvend)) {
             $user = auth()->user();
-            $codvend = $user?->codigo_sankhya;
+            $codvend = trim((string)($user?->codigo_sankhya ?: $parceiroFiltro?->vendedor_1_codigo ?? ''));
         }
 
         if (!empty($codvend) && !empty($codparc)) {
             try {
                 $restricaoService = app(\App\Services\RestricaoComercialService::class);
                 $codigosRestritos = $restricaoService->codigosProdutosRestritos((string)$codvend, (string)$codparc, 'ZC');
-                if (!empty($codigosRestritos)) {
-                    $rawProducts = $rawProducts->reject(function ($p) use ($codigosRestritos) {
-                        return in_array((string)$p->codigo_sankhya, $codigosRestritos, true);
-                    });
-                }
+                $rawProducts = $rawProducts->reject(function ($p) use ($codigosRestritos, $codvend, $codparc) {
+                    $codProd = trim((string)$p->codigo_sankhya);
+                    if ($codProd === '') return false;
+                    if (!empty($codigosRestritos) && in_array($codProd, $codigosRestritos, true)) {
+                        return true;
+                    }
+                    $cachedItem = \Illuminate\Support\Facades\Cache::get("restricao_item:{$codvend}:{$codparc}:{$codProd}:ZC");
+                    return is_array($cachedItem) && (($cachedItem['efeito'] ?? 'L') === 'B');
+                });
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning("Falha ao filtrar produtos restritos na listagem: " . $e->getMessage());
             }
