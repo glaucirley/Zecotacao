@@ -93,16 +93,16 @@ class ChatLogController extends Controller
         }
 
         try {
-            // We select the latest message for each telefone_cliente.
-            $subQuery = ChatMensagem::select('telefone_cliente', DB::raw('MAX(created_at) as last_msg_time'))
+            // We select the latest message ID for each telefone_cliente to avoid duplicate rows on identical timestamps.
+            $subQuery = ChatMensagem::select(DB::raw('MAX(id) as last_id'))
                 ->groupBy('telefone_cliente');
 
         $query = ChatMensagem::joinSub($subQuery, 'latest', function ($join) {
-                $join->on('chat_mensagens.telefone_cliente', '=', 'latest.telefone_cliente')
-                     ->on('chat_mensagens.created_at', '=', 'latest.last_msg_time');
+                $join->on('chat_mensagens.id', '=', 'latest.last_id');
             })
             ->select('chat_mensagens.*')
-            ->orderBy('chat_mensagens.created_at', 'desc');
+            ->orderBy('chat_mensagens.created_at', 'desc')
+            ->orderBy('chat_mensagens.id', 'desc');
 
         if ($user->isRepresentante()) {
             // Representative: only show contacts they own or who have quotes from them
@@ -161,6 +161,20 @@ class ChatLogController extends Controller
                     ->update($updatePayload);
             }
         }
+
+        // Deduplicate contacts with equivalent phone numbers (e.g. with/without '+' or country code formatting)
+        $seenPhones = [];
+        $contacts = $contacts->filter(function ($c) use (&$seenPhones) {
+            $digits = preg_replace('/\D/', '', (string)$c->telefone_cliente);
+            $key = strlen($digits) >= 8 ? substr($digits, -11) : $digits;
+            if ($key !== '' && isset($seenPhones[$key])) {
+                return false;
+            }
+            if ($key !== '') {
+                $seenPhones[$key] = true;
+            }
+            return true;
+        })->values();
 
         return response()->json([
             'success' => true,

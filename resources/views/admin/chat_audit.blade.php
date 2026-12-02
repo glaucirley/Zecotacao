@@ -201,7 +201,18 @@
                 ? c.nome_cliente
                 : ((c.cotacao && c.cotacao.parceiro ? (c.cotacao.parceiro.nome_fantasia || c.cotacao.parceiro.razao_social) : '') 
                    || (c.cotacao ? ('Cotação ' + c.cotacao.numero) : (formatPhone(c.telefone_cliente) || 'Cliente WhatsApp')));
-            const shortMsg = c.mensagem.length > 30 ? c.mensagem.substring(0, 30) + '...' : c.mensagem;
+            const rawMsg = String(c.mensagem || '').trim();
+            const tipoLower = String(c.tipo || '').toLowerCase();
+            let shortMsg;
+            if (tipoLower.includes('image') || tipoLower.includes('imagem') || tipoLower.includes('foto') || rawMsg.startsWith('data:image/') || rawMsg.startsWith('/9j/') || rawMsg.startsWith('iVBORw') || rawMsg.startsWith('R0lGOD')) {
+                shortMsg = '📷 Imagem';
+            } else if (tipoLower.includes('audio') || tipoLower.includes('voice') || tipoLower.includes('ptt') || rawMsg.startsWith('data:audio/') || rawMsg.startsWith('T2dnUw') || rawMsg.startsWith('SUQz')) {
+                shortMsg = '🎤 Mensagem de Voz';
+            } else if (tipoLower.includes('document') || tipoLower.includes('documento') || tipoLower.includes('pdf') || rawMsg.startsWith('data:application/') || rawMsg.startsWith('JVBER')) {
+                shortMsg = '📄 Documento';
+            } else {
+                shortMsg = rawMsg.length > 35 ? rawMsg.substring(0, 35) + '...' : rawMsg;
+            }
             const formattedPhone = formatPhone(c.telefone_cliente);
             const quoteBadge = c.cotacao ? `<span style="font-size:10px; background:#e0f2fe; color:#0369a1; padding:2px 6px; border-radius:4px; font-weight:700; border:1px solid #bae6fd;">${escapeHtml(c.cotacao.numero)}</span>` : '';
 

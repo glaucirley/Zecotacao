@@ -135,7 +135,7 @@
 
                     body.innerHTML += `
                         <tr>
-                            <td><strong>${escapeHtml(q.numero)}</strong><br><span style="font-size:11px; color:var(--color-text-muted);">R$ ${parseFloat(q.total).toLocaleString('pt-BR', {minimumFractionDigits:2})}</span></td>
+                            <td style="white-space: nowrap;"><strong>${escapeHtml(q.numero)}</strong><br><span style="font-size:11px; color:var(--color-text-muted);">R$ ${parseFloat(q.total).toLocaleString('pt-BR', {minimumFractionDigits:2})}</span></td>
                             <td>${escapeHtml(q.parceiro ? q.parceiro.razao_social : '-')}</td>
                             <td>${escapeHtml(q.representante ? q.representante.nome : '-')}</td>
                             <td>

@@ -18,7 +18,7 @@ Análise da Cotação #<span id="header-quote-number">...</span> <span id="heade
             <p style="color: var(--color-text-muted); font-size: 13px;" id="rep-subtitle">Vendedor: ...</p>
         </div>
         @if(!auth()->user()->isSuporte())
-        <div style="display: flex; gap: 12px;">
+        <div id="top-approval-actions" style="display: flex; gap: 12px;">
             <button class="btn btn-outline" onclick="openDevolverModal()" style="border-color: var(--status-devolvida); color: var(--status-devolvida);">
                 Devolver para Representante
             </button>
@@ -212,7 +212,7 @@ Análise da Cotação #<span id="header-quote-number">...</span> <span id="heade
                 🔒 Modo Consulta (Perfil Suporte não libera cotações)
             </div>
         @else
-            <button class="btn btn-primary" onclick="submitDecision()" style="padding: 12px 24px;">Aplicar Decisão e Encerrar</button>
+            <button id="btn-submit-decision" class="btn btn-primary" onclick="submitDecision()" style="padding: 12px 24px;">Aplicar Decisão e Encerrar</button>
         @endif
     </div>
 </div>
@@ -390,7 +390,22 @@ Análise da Cotação #<span id="header-quote-number">...</span> <span id="heade
         const userRes = await fetch(`${API_URL}/auth/me`);
         const userData = await userRes.json();
         if (userData.success && userData.user.papel === 'diretor') {
-            document.getElementById("btn-escalar").style.display = "none";
+            const escalarBtn = document.getElementById("btn-escalar");
+            if (escalarBtn) escalarBtn.style.display = "none";
+        }
+
+        // Bloqueia ações de aprovação quando a cotação não está mais pendente (ex: EXPIRADA, APROVADA, PERDIDA)
+        const isPendingDecision = ['AGUARDANDO_GESTOR', 'COM_DIRETOR'].includes(quote.status);
+        if (!isPendingDecision) {
+            const topActions = document.getElementById("top-approval-actions");
+            if (topActions) topActions.style.display = "none";
+            const submitDecisionBtn = document.getElementById("btn-submit-decision");
+            if (submitDecisionBtn) {
+                submitDecisionBtn.disabled = true;
+                submitDecisionBtn.style.opacity = "0.5";
+                submitDecisionBtn.style.cursor = "not-allowed";
+                submitDecisionBtn.innerText = `Status ${quote.status} (Somente Leitura)`;
+            }
         }
 
         // Render Validity Status Banner while awaiting approval

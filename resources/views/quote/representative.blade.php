@@ -3533,6 +3533,12 @@
                         ⚠️ Esta cotação possui apenas itens não encontrados pela IA. Clique na aba <strong>❓ Não Encontrados (${countUnfound})</strong> acima para incluí-los no catálogo ou dispensá-los.
                     </div>
                 `;
+            } else if ((quote.itens || []).length === 0) {
+                container.innerHTML = `
+                    <div style="text-align: center; color: var(--color-text-muted); padding: 35px 15px; background: white; border-radius: 12px; border: 1px dashed var(--color-border); font-size: 13.5px;">
+                        Esta cotação ainda não possui itens. Use a busca acima para incluir produtos.
+                    </div>
+                `;
             } else {
                 container.innerHTML = `
                     <div style="text-align: center; color: var(--color-text-muted); padding: 35px 15px; background: white; border-radius: 12px; border: 1px dashed var(--color-border); font-size: 13.5px;">

@@ -787,11 +787,16 @@
                         yValue: {
                             type: 'linear',
                             position: 'left',
+                            min: 0,
+                            suggestedMax: 100,
                             title: { display: true, text: 'Valor (R$)' }
                         },
                         yCount: {
                             type: 'linear',
                             position: 'right',
+                            min: 0,
+                            suggestedMax: 5,
+                            ticks: { precision: 0 },
                             grid: { drawOnChartArea: false },
                             title: { display: true, text: 'Quantidade' }
                         }

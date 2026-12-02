@@ -3,6 +3,28 @@
 @section('page_title', 'Fila de Aprovações Pendentes')
 
 @section('content')
+<style>
+    .filter-tab-btn {
+        border: none;
+        background: transparent;
+        color: #475569;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 8px 14px;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+    .filter-tab-btn:hover {
+        color: #0f172a;
+        background: rgba(255, 255, 255, 0.6);
+    }
+    .filter-tab-btn.active {
+        background: #ffffff;
+        color: var(--color-primary);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+</style>
 <div class="card">
     <div class="card-header" style="flex-wrap: wrap; gap: 15px;">
         <div>
