@@ -107,6 +107,9 @@ class QuoteController extends Controller
         if ($request->has('page') || $request->has('per_page')) {
             $perPage = max(1, (int)$request->input('per_page', 15));
             $paginated = $query->paginate($perPage);
+            $paginated->getCollection()->each(function ($q) {
+                $q->parceiro?->makeHidden('endereco_completo');
+            });
 
             return response()->json([
                 'success' => true,
@@ -123,6 +126,9 @@ class QuoteController extends Controller
         // Limite seguro padrão para listagem sem paginação explícita
         $limit = $request->filled('limit') ? min((int)$request->input('limit'), 1000) : 100;
         $quotes = $query->take($limit)->get();
+        $quotes->each(function ($q) {
+            $q->parceiro?->makeHidden('endereco_completo');
+        });
 
         return response()->json([
             'success' => true,

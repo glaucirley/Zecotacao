@@ -132,33 +132,56 @@ class ChatLogController extends Controller
             $q->select('id', 'numero', 'parceiro_id');
         }, 'cotacao.parceiro'])->limit($limit)->get();
 
+        $resolvedCount = 0;
         foreach ($contacts as $c) {
-            $resolution = $this->resolveQuoteAndNameForChat(
-                $c->telefone_cliente,
-                $c->mensagem,
-                $c->cotacao_id,
-                $c->nome_cliente
-            );
+            $needsName = empty($c->nome_cliente) || in_array($c->nome_cliente, ['Cliente', 'Cliente WhatsApp'], true);
+            $needsQuote = empty($c->cotacao_id);
 
-            if ($resolution['cotacao']) {
-                $c->cotacao_id = $resolution['cotacao']->id;
-                $c->setRelation('cotacao', $resolution['cotacao']);
-            }
-            if (!empty($resolution['nome_cliente']) && $resolution['nome_cliente'] !== 'Cliente WhatsApp') {
-                $c->nome_cliente = $resolution['nome_cliente'];
+            if (($needsName || $needsQuote) && $resolvedCount < 10) {
+                $resolvedCount++;
+                $resolution = $this->resolveQuoteAndNameForChat(
+                    $c->telefone_cliente,
+                    $c->mensagem,
+                    $c->cotacao_id,
+                    $c->nome_cliente
+                );
+
+                $updatePayload = [];
+                if ($resolution['cotacao'] && (int)$c->cotacao_id !== (int)$resolution['cotacao']->id) {
+                    $c->cotacao_id = $resolution['cotacao']->id;
+                    $c->setRelation('cotacao', $resolution['cotacao']);
+                    $updatePayload['cotacao_id'] = $c->cotacao_id;
+                }
+                if (!empty($resolution['nome_cliente']) && $resolution['nome_cliente'] !== 'Cliente WhatsApp' && $resolution['nome_cliente'] !== $c->nome_cliente) {
+                    $c->nome_cliente = $resolution['nome_cliente'];
+                    $updatePayload['nome_cliente'] = $c->nome_cliente;
+                }
+                if (!empty($updatePayload)) {
+                    ChatMensagem::where('telefone_cliente', $c->telefone_cliente)
+                        ->update($updatePayload);
+                }
             }
 
-            // Atualizar mensagens com dados enriquecidos
-            $updatePayload = [];
-            if ($c->cotacao_id) {
-                $updatePayload['cotacao_id'] = $c->cotacao_id;
-            }
-            if (!empty($c->nome_cliente) && !in_array($c->nome_cliente, ['Cliente', 'Cliente WhatsApp'])) {
-                $updatePayload['nome_cliente'] = $c->nome_cliente;
-            }
-            if (!empty($updatePayload)) {
-                ChatMensagem::where('telefone_cliente', $c->telefone_cliente)
-                    ->update($updatePayload);
+            // Não trafegar strings Base64 gigantes na listagem de contatos (somente no histórico)
+            $rawMsg = trim((string)($c->mensagem ?? ''));
+            $tipoLower = strtolower((string)($c->tipo ?? ''));
+            if (
+                str_contains($tipoLower, 'image') || str_contains($tipoLower, 'imagem') || str_contains($tipoLower, 'foto') ||
+                str_starts_with($rawMsg, 'data:image/') || str_starts_with($rawMsg, '/9j/') || str_starts_with($rawMsg, 'iVBORw') || str_starts_with($rawMsg, 'R0lGOD')
+            ) {
+                $c->mensagem = '📷 Imagem';
+            } elseif (
+                str_contains($tipoLower, 'audio') || str_contains($tipoLower, 'voice') || str_contains($tipoLower, 'ptt') ||
+                str_starts_with($rawMsg, 'data:audio/') || str_starts_with($rawMsg, 'T2dnUw') || str_starts_with($rawMsg, 'SUQz')
+            ) {
+                $c->mensagem = '🎤 Mensagem de Voz';
+            } elseif (
+                str_contains($tipoLower, 'document') || str_contains($tipoLower, 'documento') || str_contains($tipoLower, 'pdf') ||
+                str_starts_with($rawMsg, 'data:application/') || str_starts_with($rawMsg, 'JVBER')
+            ) {
+                $c->mensagem = '📄 Documento';
+            } elseif (mb_strlen($rawMsg) > 120) {
+                $c->mensagem = mb_substr($rawMsg, 0, 120) . '...';
             }
         }
 
