@@ -45,6 +45,12 @@ RUN mkdir -p /var/www/html/storage /var/www/html/bootstrap/cache \
 # Configuração do Nginx
 COPY nginx.conf /etc/nginx/http.d/default.conf
 
+# Otimização do PHP-FPM (evita fila em requisições simultâneas) e OPcache
+RUN printf "[www]\npm = dynamic\npm.max_children = 25\npm.start_servers = 5\npm.min_spare_servers = 3\npm.max_spare_servers = 10\npm.max_requests = 500\n" \
+    > /usr/local/etc/php-fpm.d/zz-zecotacao.conf \
+    && printf "opcache.enable=1\nopcache.memory_consumption=128\nopcache.interned_strings_buffer=16\nopcache.max_accelerated_files=10000\nopcache.validate_timestamps=1\nopcache.revalidate_freq=2\n" \
+    > /usr/local/etc/php/conf.d/zz-opcache.ini
+
 EXPOSE 80
 
 CMD ["/bin/sh", "-c", "php artisan migrate --force ; php-fpm -D && nginx -g 'daemon off;'"]
