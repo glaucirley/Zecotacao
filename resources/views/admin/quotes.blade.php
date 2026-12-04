@@ -732,10 +732,7 @@
 
 <!-- Status Tabs with Counts -->
 <div class="quotes-tabs-wrapper">
-    <button type="button" class="quotes-tab-btn active" id="tab-btn-todas" onclick="setQuoteTab('todas')">
-        Todas <span id="tab-cnt-todas" class="quotes-tab-count">0</span>
-    </button>
-    <button type="button" class="quotes-tab-btn" id="tab-btn-ativas" onclick="setQuoteTab('ativas')">
+    <button type="button" class="quotes-tab-btn active" id="tab-btn-ativas" onclick="setQuoteTab('ativas')">
         Ativas <span id="tab-cnt-ativas" class="quotes-tab-count">0</span>
     </button>
     <button type="button" class="quotes-tab-btn" id="tab-btn-aguardando" onclick="setQuoteTab('aguardando')">
@@ -746,6 +743,9 @@
     </button>
     <button type="button" class="quotes-tab-btn" id="tab-btn-encerradas" onclick="setQuoteTab('encerradas')">
         Encerradas <span id="tab-cnt-encerradas" class="quotes-tab-count">0</span>
+    </button>
+    <button type="button" class="quotes-tab-btn" id="tab-btn-todas" onclick="setQuoteTab('todas')">
+        Todas <span id="tab-cnt-todas" class="quotes-tab-count">0</span>
     </button>
 </div>
 
@@ -1373,7 +1373,7 @@
         }
     }
 
-    let currentQuoteTab = 'todas';
+    let currentQuoteTab = 'ativas';
 
     function setQuoteTab(tab) {
         currentQuoteTab = tab;
@@ -1392,7 +1392,7 @@
 
         list.forEach(q => {
             const s = q.status;
-            if (['EM_CRIACAO', 'AGUARDANDO_GESTOR', 'COM_DIRETOR', 'APROVADA', 'PDF_GERADO'].includes(s)) cntAtivas++;
+            if (['EM_CRIACAO', 'DEVOLVIDA', 'AGUARDANDO_GESTOR', 'COM_DIRETOR', 'APROVADA', 'PDF_GERADO'].includes(s)) cntAtivas++;
             if (['AGUARDANDO_GESTOR', 'COM_DIRETOR'].includes(s)) cntAguardando++;
             if (['PDF_GERADO', 'AGUARDANDO_PEDIDO', 'FINALIZADA_COM_PEDIDO'].includes(s)) cntFaturamento++;
             if (['FATURADA', 'PERDIDA', 'RECUSADA', 'EXPIRADA', 'CANCELADA'].includes(s)) cntEncerradas++;
@@ -1706,7 +1706,7 @@
             // Tab filter
             let matchesTab = true;
             if (currentQuoteTab === 'ativas') {
-                matchesTab = ['EM_CRIACAO', 'AGUARDANDO_GESTOR', 'COM_DIRETOR', 'APROVADA', 'PDF_GERADO'].includes(q.status);
+                matchesTab = ['EM_CRIACAO', 'DEVOLVIDA', 'AGUARDANDO_GESTOR', 'COM_DIRETOR', 'APROVADA', 'PDF_GERADO'].includes(q.status);
             } else if (currentQuoteTab === 'aguardando') {
                 matchesTab = ['AGUARDANDO_GESTOR', 'COM_DIRETOR'].includes(q.status);
             } else if (currentQuoteTab === 'faturamento') {
@@ -1762,7 +1762,7 @@
         if (periodEl) periodEl.value = "";
         const teamEl = document.getElementById("team-filter");
         if (teamEl) teamEl.value = "";
-        setQuoteTab('todas');
+        setQuoteTab('ativas');
     }
 
     function populateDetailModal(quote, isLoadingItems = false) {
