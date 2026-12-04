@@ -171,6 +171,7 @@ class HomologacaoSeeder extends Seeder
                 'senha_hash' => $senhaPadrao,
                 'telefone' => '(11) 99999-0001',
                 'ativo' => true,
+                'pode_aprovar_cadastro' => true,
             ]
         );
 
@@ -182,6 +183,7 @@ class HomologacaoSeeder extends Seeder
                 'senha_hash' => $senhaPadrao,
                 'telefone' => '(11) 99999-0002',
                 'ativo' => true,
+                'pode_aprovar_cadastro' => true,
             ]
         );
 

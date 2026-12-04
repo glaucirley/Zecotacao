@@ -349,10 +349,26 @@
                                 <span class="sidebar-text">Consulta de Produtos</span>
                             </a>
                         </li>
+                        <li>
+                            <a href="{{ url('/precadastros') }}" class="sidebar-link {{ request()->is('precadastros*') ? 'active' : '' }}">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+                                <span class="sidebar-text">Pré-Cadastros</span>
+                            </a>
+                        </li>
                     @endif
                     <!-- SEÇÃO: CADASTROS -->
-                    @if(auth()->user()->isAdministrador() || auth()->user()->isDiretor() || auth()->user()->isSuporte())
+                    @if(auth()->user()->isAdministrador() || auth()->user()->isDiretor() || auth()->user()->isSuporte() || auth()->user()->podeAprovarCadastro())
                     <li class="sidebar-section-title"><span>Cadastros</span></li>
+                        @if(auth()->user()->podeAprovarCadastro())
+                        <li>
+                            <a href="{{ url('/aprovacoes-parceiros') }}" class="sidebar-link {{ request()->is('aprovacoes-parceiros*') ? 'active' : '' }}">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
+                                <span class="sidebar-text">Aprovação Parceiros</span>
+                            </a>
+                        </li>
+                        @endif
+                    @endif
+                    @if(auth()->user()->isAdministrador() || auth()->user()->isDiretor() || auth()->user()->isSuporte())
                     <li>
                         <a href="{{ url('/clientes') }}" class="sidebar-link {{ request()->is('clientes*') ? 'active' : '' }}">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><line x1="9" y1="22" x2="9" y2="16"/><line x1="15" y1="22" x2="15" y2="16"/><line x1="9" y1="16" x2="15" y2="16"/><path d="M8 6h.01"/><path d="M16 6h.01"/><path d="M8 10h.01"/><path d="M16 10h.01"/></svg>

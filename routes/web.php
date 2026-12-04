@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\PublicProposalController;
+use App\Http\Controllers\PublicPartnerRegistrationController;
 use App\Http\Controllers\RepresentativeLinkController;
 use App\Http\Controllers\Web\WebAuthController;
 use App\Http\Controllers\Web\WebViewController;
@@ -10,6 +11,14 @@ use App\Http\Controllers\Web\WebViewController;
 Route::get('/p/{token}', [PublicProposalController::class, 'show'])->name('public.proposal');
 Route::get('/p/{token}/pdf', [PublicProposalController::class, 'downloadPdf'])->name('public.proposal.pdf');
 Route::post('/p/{token}/track', [PublicProposalController::class, 'track'])->name('public.proposal.track');
+
+// Public Partner Pre-Registration Onboarding Routes
+Route::get('/cadastro/{token}', [PublicPartnerRegistrationController::class, 'show'])->name('public.partner.registration');
+Route::post('/cadastro/{token}/dados', [PublicPartnerRegistrationController::class, 'saveData'])->name('public.partner.registration.data');
+Route::post('/cadastro/{token}/documentos', [PublicPartnerRegistrationController::class, 'uploadDocument'])->name('public.partner.registration.upload');
+Route::delete('/cadastro/{token}/documentos/{docId}', [PublicPartnerRegistrationController::class, 'deleteDocument'])->name('public.partner.registration.delete_doc');
+Route::post('/cadastro/{token}/otp', [PublicPartnerRegistrationController::class, 'sendOtp'])->name('public.partner.registration.otp');
+Route::post('/cadastro/{token}/aceite', [PublicPartnerRegistrationController::class, 'accept'])->name('public.partner.registration.accept');
 
 // 1. Root & Auth Routes
 Route::redirect('/', '/login');
@@ -67,4 +76,9 @@ Route::middleware('auth')->group(function () {
 
     // Authenticated View/Edit Quote by ID
     Route::get('/cotacoes/id/{id}', [WebViewController::class, 'quoteDetail']);
+
+    // Partner Pre-Registrations & Approval Views
+    Route::get('/precadastros', [WebViewController::class, 'preRegistrations']);
+    Route::get('/aprovacoes-parceiros', [WebViewController::class, 'partnerApprovals']);
+    Route::get('/aprovacoes-parceiros/{id}', [WebViewController::class, 'partnerApprovalDetail']);
 });

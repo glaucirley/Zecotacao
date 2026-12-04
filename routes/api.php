@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ChatLogController;
 use App\Http\Controllers\Api\QuoteDeliveryController;
+use App\Http\Controllers\Api\PartnerPreRegistrationController;
 
 Route::prefix('v1')->group(function () {
     // 1. Webhook N8N API Route
@@ -114,6 +115,24 @@ Route::prefix('v1')->group(function () {
 
             // Inativar contato de cliente
             Route::patch('/cliente-contatos/{id}/inativar', [QuoteDeliveryController::class, 'inactivateContact']);
+
+            // 14. Partner Pre-Registrations & Approval Workflow
+            Route::get('/parceiros/consulta-documento/{doc}', [PartnerPreRegistrationController::class, 'consultaDocumento']);
+            Route::get('/parceiros/consulta-cep/{cep}', [PartnerPreRegistrationController::class, 'consultaCep']);
+            Route::get('/precadastros/meta', [PartnerPreRegistrationController::class, 'meta']);
+            Route::get('/precadastros', [PartnerPreRegistrationController::class, 'index']);
+            Route::post('/precadastros', [PartnerPreRegistrationController::class, 'store']);
+            Route::get('/precadastros/{id}', [PartnerPreRegistrationController::class, 'show']);
+            Route::patch('/precadastros/{id}', [PartnerPreRegistrationController::class, 'update']);
+            Route::post('/precadastros/{id}/documentos', [PartnerPreRegistrationController::class, 'uploadDocumento']);
+            Route::delete('/precadastros/{id}/documentos/{docId}', [PartnerPreRegistrationController::class, 'removerDocumento']);
+            Route::get('/precadastros/{id}/documentos/{docId}/download', [PartnerPreRegistrationController::class, 'downloadDocumento']);
+            Route::post('/precadastros/{id}/convite', [PartnerPreRegistrationController::class, 'enviarConvite']);
+            Route::post('/precadastros/{id}/cancelar', [PartnerPreRegistrationController::class, 'cancelar']);
+            Route::post('/precadastros/{id}/confirmacao-telefonica', [PartnerPreRegistrationController::class, 'registrarConfirmacaoTelefonica']);
+            Route::post('/precadastros/{id}/aprovar', [PartnerPreRegistrationController::class, 'aprovar']);
+            Route::post('/precadastros/{id}/devolver', [PartnerPreRegistrationController::class, 'devolver']);
+            Route::post('/precadastros/{id}/recusar', [PartnerPreRegistrationController::class, 'recusar']);
         });
     });
 

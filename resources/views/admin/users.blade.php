@@ -218,10 +218,14 @@
                 </div>
             </div>
 
-            <div style="margin-bottom: 16px; padding: 15px; border: 1px solid var(--color-border); border-radius: 12px; background-color: #f8fafc;">
+            <div style="margin-bottom: 16px; padding: 15px; border: 1px solid var(--color-border); border-radius: 12px; background-color: #f8fafc; display:flex; flex-direction:column; gap:10px;">
                 <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; cursor:pointer; color: var(--color-text);">
                     <input type="checkbox" id="user-acesso-chat" value="1">
                     Permitir Acesso ao Histórico de Conversas (WhatsApp Audit)
+                </label>
+                <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; cursor:pointer; color: var(--color-text);">
+                    <input type="checkbox" id="user-pode-aprovar-cadastro" value="1">
+                    Pode Aprovar Pré-cadastros de Parceiros (Governança)
                 </label>
             </div>
 
@@ -476,13 +480,17 @@
             const codeEscaped = escapeHtml(u.codigo_sankhya || '-');
             const teamEscaped = escapeHtml(teamName);
 
+            const aprovaCadBadge = u.pode_aprovar_cadastro
+                ? `<div style="margin-top:4px;"><span style="display:inline-block; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; background:#fef3c7; color:#92400e;">Aprova Parceiros</span></div>`
+                : '';
+
             body.innerHTML += `
                 <tr>
                     <td>
                         <strong>${nameEscaped}</strong><br>
                         <span style="font-size:12px; color:var(--color-text-muted);">${emailEscaped}</span>
                     </td>
-                    <td><span class="user-role-label" style="${roleStyle}">${roleLabel}</span></td>
+                    <td><span class="user-role-label" style="${roleStyle}">${roleLabel}</span>${aprovaCadBadge}</td>
                     <td><strong>${codeEscaped}</strong></td>
                     <td>${teamEscaped}</td>
                     <td><strong>${limitText}</strong></td>
@@ -780,6 +788,7 @@
         document.getElementById("user-password").required = true;
         
         document.getElementById("user-acesso-chat").checked = false;
+        document.getElementById("user-pode-aprovar-cadastro").checked = false;
         const tipoVendInput = document.getElementById("user-tipo-vendedor");
         if (tipoVendInput) tipoVendInput.value = "externo";
         
@@ -810,6 +819,7 @@
         document.getElementById("user-equipe").value = user.equipe_id || "";
         document.getElementById("user-ativo").value = user.ativo ? "1" : "0";
         document.getElementById("user-acesso-chat").checked = !!user.acesso_chat;
+        document.getElementById("user-pode-aprovar-cadastro").checked = !!user.pode_aprovar_cadastro;
         const tipoVendInput = document.getElementById("user-tipo-vendedor");
         if (tipoVendInput) tipoVendInput.value = user.tipo_vendedor || "externo";
 
@@ -847,6 +857,7 @@
             equipe_id: document.getElementById("user-equipe").value ? parseInt(document.getElementById("user-equipe").value) : null,
             ativo: document.getElementById("user-ativo").value === "1",
             acesso_chat: document.getElementById("user-acesso-chat").checked,
+            pode_aprovar_cadastro: document.getElementById("user-pode-aprovar-cadastro").checked,
             permissoes_dashboard: {
                 ver_kpis: document.getElementById("user-perm-kpis").checked,
                 ver_evolucao_temporal: document.getElementById("user-perm-timeline").checked,

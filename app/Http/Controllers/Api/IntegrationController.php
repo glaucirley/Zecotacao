@@ -450,6 +450,15 @@ class IntegrationController extends Controller
                     }
 
                     if (!$partner) {
+                        if (filter_var(\App\Models\ParametroSistema::getVal('BLOQUEAR_COTACAO_SEM_CODPARC', false), FILTER_VALIDATE_BOOLEAN)) {
+                            return response()->json([
+                                'error' => 'PARCEIRO_NAO_CADASTRADO',
+                                'code' => 'PARCEIRO_NAO_CADASTRADO',
+                                'message' => 'Cliente não possui cadastro aprovado com CODPARC válido no Sankhya. Realize o pré-cadastro antes de iniciar uma cotação.',
+                                'precadastro_url' => url('/precadastros'),
+                            ], 422);
+                        }
+
                         $cleanCnpj = preg_replace('/[^0-9]/', '', $partnerData['cnpj'] ?? '');
                         $cleanCep = preg_replace('/[^0-9]/', '', $partnerData['cep'] ?? '');
 

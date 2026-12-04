@@ -236,4 +236,34 @@ class WebViewController extends Controller
             'regraLiberacao' => ParametroSistema::getVal('REGRA_LIBERACAO_DESCONTO', 'PRECO_MINIMO'),
         ]);
     }
+
+    /**
+     * Partner Pre-Registrations (Representatives & Commercial Team).
+     */
+    public function preRegistrations()
+    {
+        return view('precadastros.index');
+    }
+
+    /**
+     * Partner Pre-Registrations Approval Queue.
+     */
+    public function partnerApprovals()
+    {
+        if (!Auth::user()->podeAprovarCadastro()) {
+            abort(403, 'Acesso restrito a aprovadores de cadastro de parceiros.');
+        }
+        return view('admin.partner_approvals');
+    }
+
+    /**
+     * Partner Pre-Registration Approval Detail.
+     */
+    public function partnerApprovalDetail($id)
+    {
+        if (!Auth::user()->podeAprovarCadastro()) {
+            abort(403, 'Acesso restrito a aprovadores de cadastro de parceiros.');
+        }
+        return view('admin.partner_approval_detail', ['precadastroId' => (int) $id]);
+    }
 }

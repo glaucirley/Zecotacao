@@ -111,6 +111,7 @@ class UserController extends Controller
             'ativo' => 'required|boolean',
             'permissoes_dashboard' => 'nullable|array',
             'acesso_chat' => 'nullable|boolean',
+            'pode_aprovar_cadastro' => 'nullable|boolean',
         ], [
             'codigo_sankhya.unique' => 'Este Código Sankhya já está em uso por outro usuário.',
             'email.unique' => 'Este e-mail já está em uso por outro usuário.',
@@ -156,6 +157,7 @@ class UserController extends Controller
                 'ativo' => $request->input('ativo', true),
                 'permissoes_dashboard' => $request->input('permissoes_dashboard'),
                 'acesso_chat' => $request->input('acesso_chat', false),
+                'pode_aprovar_cadastro' => $request->boolean('pode_aprovar_cadastro'),
             ];
 
             try {
@@ -233,6 +235,7 @@ class UserController extends Controller
             'ativo' => 'required|boolean',
             'permissoes_dashboard' => 'nullable|array',
             'acesso_chat' => 'nullable|boolean',
+            'pode_aprovar_cadastro' => 'nullable|boolean',
         ], [
             'codigo_sankhya.unique' => 'Este Código Sankhya já está em uso por outro usuário.',
             'email.unique' => 'Este e-mail já está em uso por outro usuário.',
@@ -273,6 +276,7 @@ class UserController extends Controller
                 'ativo' => $request->input('ativo'),
                 'permissoes_dashboard' => $request->input('permissoes_dashboard'),
                 'acesso_chat' => $request->input('acesso_chat', false),
+                'pode_aprovar_cadastro' => $request->boolean('pode_aprovar_cadastro'),
             ];
 
             // Only update password if filled

@@ -43,3 +43,7 @@ Schedule::command('cotacoes:expirar')->everyFifteenMinutes();
 
 // Automatic seller portfolio sync from Sankhya
 Schedule::command('sankhya:sync-vendedores')->dailyAt('04:00');
+
+// Partner pre-registration expiration & SLA alerts
+Schedule::command('precadastros:expirar')->hourly();
+Schedule::command('precadastros:alertar-sla')->dailyAt('08:30');

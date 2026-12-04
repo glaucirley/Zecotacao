@@ -1,0 +1,528 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Jobs\EnriquecerAceitePrecadastroJob;
+use App\Models\Notificacao;
+use App\Models\ParametroSistema;
+use App\Models\ParceiroAceite;
+use App\Models\ParceiroConvite;
+use App\Models\ParceiroDocumento;
+use App\Models\ParceiroOtp;
+use App\Models\ParceiroPrecadastro;
+use App\Models\User;
+use App\Services\Precadastro\AntifraudCheckinService;
+use App\Services\Precadastro\ConsultaDocumentoService;
+use App\Services\Precadastro\PartnerDocumentService;
+use App\Services\Precadastro\PartnerMessagingService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
+
+class PublicPartnerRegistrationController extends Controller
+{
+    public function __construct(
+        protected ConsultaDocumentoService $consultaService,
+        protected PartnerDocumentService $documentService,
+        protected PartnerMessagingService $messagingService,
+        protected AntifraudCheckinService $antifraudService
+    ) {
+    }
+
+    protected function resolveConvite(string $token): ?ParceiroConvite
+    {
+        $hash = hash('sha256', $token);
+        return ParceiroConvite::with(['precadastro.documentos'])->where('token_hash', $hash)->first();
+    }
+
+    public function show(string $token)
+    {
+        $convite = $this->resolveConvite($token);
+        $isLoggedInStaff = Auth::check();
+        $termoVersao = (string) ParametroSistema::getVal('TERMO_CADASTRO_VERSAO', 'v1.0');
+        $termoTexto = (string) ParametroSistema::getVal('TERMO_CADASTRO_TEXTO', '');
+
+        if (!$convite || !$convite->precadastro) {
+            return response()->view('public.partner_registration', [
+                'estadoTela' => 'INVALIDO',
+                'mensagemEstado' => 'Este link de cadastro é inválido ou não foi encontrado.',
+                'token' => $token,
+                'convite' => null,
+                'precadastro' => null,
+                'docsConfig' => [],
+                'termoVersao' => $termoVersao,
+                'termoTexto' => $termoTexto,
+                'isLoggedInStaff' => $isLoggedInStaff,
+                'loggedUser' => Auth::user(),
+            ], 404);
+        }
+
+        $precadastro = $convite->precadastro;
+
+        if ($convite->usado_em || in_array($precadastro->status, [
+            ParceiroPrecadastro::STATUS_CLIENTE_CONFIRMOU,
+            ParceiroPrecadastro::STATUS_APROVADO,
+        ], true)) {
+            return view('public.partner_registration', [
+                'estadoTela' => 'JA_CONCLUIDO',
+                'mensagemEstado' => 'Este cadastro já foi confirmado por você e está em análise ou aprovado pela nossa equipe.',
+                'token' => $token,
+                'convite' => $convite,
+                'precadastro' => $precadastro,
+                'docsConfig' => $this->consultaService->getDocumentosConfig($precadastro->tipo_pessoa),
+                'termoVersao' => $termoVersao,
+                'termoTexto' => $termoTexto,
+                'isLoggedInStaff' => $isLoggedInStaff,
+                'loggedUser' => Auth::user(),
+            ]);
+        }
+
+        if ($convite->revogado_em || ($convite->expira_em && $convite->expira_em->isPast()) || in_array($precadastro->status, [
+            ParceiroPrecadastro::STATUS_CANCELADO,
+            ParceiroPrecadastro::STATUS_RECUSADO,
+            ParceiroPrecadastro::STATUS_EXPIRADO,
+        ], true)) {
+            return view('public.partner_registration', [
+                'estadoTela' => 'EXPIRADO',
+                'mensagemEstado' => 'Este convite expirou ou foi cancelado. Solicite um novo link ao seu representante comercial.',
+                'token' => $token,
+                'convite' => $convite,
+                'precadastro' => $precadastro,
+                'docsConfig' => [],
+                'termoVersao' => $termoVersao,
+                'termoTexto' => $termoTexto,
+                'isLoggedInStaff' => $isLoggedInStaff,
+                'loggedUser' => Auth::user(),
+            ]);
+        }
+
+        return view('public.partner_registration', [
+            'estadoTela' => 'ATIVO',
+            'mensagemEstado' => null,
+            'token' => $token,
+            'convite' => $convite,
+            'precadastro' => $precadastro,
+            'docsConfig' => $this->consultaService->getDocumentosConfig($precadastro->tipo_pessoa),
+            'termoVersao' => $termoVersao,
+            'termoTexto' => $termoTexto,
+            'isLoggedInStaff' => $isLoggedInStaff,
+            'loggedUser' => Auth::user(),
+        ]);
+    }
+
+    public function saveData(Request $request, string $token)
+    {
+        if (Auth::check()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Acesso em modo somente leitura: usuários logados no Zé Cotação não podem preencher ou confirmar o link público do cliente.',
+            ], 403);
+        }
+
+        $convite = $this->resolveConvite($token);
+        if (!$convite || !$convite->estaValido() || !$convite->precadastro) {
+            return response()->json(['success' => false, 'message' => 'Convite inválido ou expirado.'], 410);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'razao_social' => 'required|string|max:255',
+            'nome_fantasia' => 'nullable|string|max:255',
+            'inscricao_estadual' => 'nullable|string|max:50',
+            'email' => 'required|email|max:255',
+            'telefone' => 'nullable|string|max:50',
+            'whatsapp' => 'required|string|max:50',
+            'contato_nome' => 'required|string|max:150',
+            'cep' => 'required|string|max:12',
+            'logradouro' => 'required|string|max:255',
+            'numero' => 'required|string|max:40',
+            'complemento' => 'nullable|string|max:120',
+            'bairro' => 'required|string|max:120',
+            'cidade' => 'required|string|max:120',
+            'uf' => 'required|string|size:2',
+            'codigo_ibge' => 'nullable|string|max:12',
+            'observacoes_cliente' => 'nullable|string|max:2000',
+        ], [
+            'razao_social.required' => 'Informe a Razão Social / Nome Completo.',
+            'email.required' => 'Informe um e-mail válido.',
+            'whatsapp.required' => 'Informe o WhatsApp de contato.',
+            'contato_nome.required' => 'Informe o nome do responsável pelo cadastro.',
+            'cep.required' => 'Informe o CEP.',
+            'logradouro.required' => 'Informe o logradouro/endereço.',
+            'numero.required' => 'Informe o número.',
+            'bairro.required' => 'Informe o bairro.',
+            'cidade.required' => 'Informe a cidade.',
+            'uf.required' => 'Informe a UF.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        $precadastro = $convite->precadastro;
+        $precadastro->update([
+            'razao_social' => $request->input('razao_social'),
+            'nome_fantasia' => $request->input('nome_fantasia'),
+            'inscricao_estadual' => $request->input('inscricao_estadual'),
+            'email' => $request->input('email'),
+            'telefone' => $request->input('telefone'),
+            'whatsapp' => $request->input('whatsapp'),
+            'contato_nome' => $request->input('contato_nome'),
+            'cep' => ConsultaDocumentoService::limparDocumento($request->input('cep')),
+            'logradouro' => $request->input('logradouro'),
+            'numero' => $request->input('numero'),
+            'complemento' => $request->input('complemento'),
+            'bairro' => $request->input('bairro'),
+            'cidade' => $request->input('cidade'),
+            'uf' => strtoupper((string) $request->input('uf')),
+            'codigo_ibge' => $request->input('codigo_ibge'),
+            'observacoes_cliente' => $request->input('observacoes_cliente'),
+        ]);
+
+        $precadastro->registrarHistorico(
+            'CLIENTE_ATUALIZOU_DADOS',
+            $precadastro->status,
+            $precadastro->status,
+            null,
+            'CLIENTE',
+            'Cliente revisou/atualizou os dados cadastrais no link público.',
+            null,
+            $request->ip()
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Dados conferidos e salvos com sucesso!',
+            'data' => $precadastro->fresh(),
+        ]);
+    }
+
+    public function uploadDocument(Request $request, string $token)
+    {
+        if (Auth::check()) {
+            return response()->json(['success' => false, 'message' => 'Modo somente leitura para usuários logados no Zé Cotação.'], 403);
+        }
+
+        $convite = $this->resolveConvite($token);
+        if (!$convite || !$convite->estaValido() || !$convite->precadastro) {
+            return response()->json(['success' => false, 'message' => 'Convite inválido ou expirado.'], 410);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'arquivo' => 'required|file|max:10240',
+            'tipo_documento' => 'required|string|max:60',
+            'rotulo_documento' => 'nullable|string|max:120',
+        ], [
+            'arquivo.max' => 'O arquivo deve ter no máximo 10 MB.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        try {
+            $doc = $this->documentService->armazenar(
+                $convite->precadastro,
+                $request->file('arquivo'),
+                $request->input('tipo_documento'),
+                $request->input('rotulo_documento'),
+                'CLIENTE',
+                null
+            );
+
+            $convite->precadastro->registrarHistorico(
+                'CLIENTE_ENVIOU_DOCUMENTO',
+                $convite->precadastro->status,
+                $convite->precadastro->status,
+                null,
+                'CLIENTE',
+                "Cliente anexou documento '{$doc->nome_original}' ({$doc->tipo_documento}).",
+                ['documento_id' => $doc->id],
+                $request->ip()
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Documento enviado com sucesso!',
+                'data' => $doc,
+            ], 201);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function deleteDocument(Request $request, string $token, int $docId)
+    {
+        if (Auth::check()) {
+            return response()->json(['success' => false, 'message' => 'Modo somente leitura para usuários logados no Zé Cotação.'], 403);
+        }
+
+        $convite = $this->resolveConvite($token);
+        if (!$convite || !$convite->estaValido() || !$convite->precadastro) {
+            return response()->json(['success' => false, 'message' => 'Convite inválido ou expirado.'], 410);
+        }
+
+        $doc = ParceiroDocumento::where('precadastro_id', $convite->precadastro->id)
+            ->where('enviado_por', 'CLIENTE')
+            ->findOrFail($docId);
+
+        $this->documentService->remover($doc);
+
+        return response()->json(['success' => true, 'message' => 'Documento removido.']);
+    }
+
+    public function sendOtp(Request $request, string $token)
+    {
+        if (Auth::check()) {
+            return response()->json(['success' => false, 'message' => 'Modo somente leitura: usuários logados não podem solicitar OTP de aceite do cliente.'], 403);
+        }
+
+        $convite = $this->resolveConvite($token);
+        if (!$convite || !$convite->estaValido() || !$convite->precadastro) {
+            return response()->json(['success' => false, 'message' => 'Convite inválido ou expirado.'], 410);
+        }
+
+        // Cooldown de 60 segundos entre envios
+        $ultimoOtp = ParceiroOtp::where('convite_id', $convite->id)->latest('id')->first();
+        if ($ultimoOtp && $ultimoOtp->created_at && $ultimoOtp->created_at->gt(now()->subSeconds(60))) {
+            $restante = 60 - (int) now()->diffInSeconds($ultimoOtp->created_at, true);
+            $restante = max(1, $restante);
+            return response()->json([
+                'success' => false,
+                'retry_after' => $restante,
+                'message' => "Aguarde {$restante}s para solicitar um novo código OTP.",
+            ], 429);
+        }
+
+        // Máximo de 3 OTPs por hora por convite
+        $countHora = ParceiroOtp::where('convite_id', $convite->id)
+            ->where('created_at', '>=', now()->subHour())
+            ->count();
+
+        if ($countHora >= 3) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Limite máximo de 3 códigos por hora atingido para este convite. Tente novamente mais tarde.',
+            ], 429);
+        }
+
+        $precadastro = $convite->precadastro;
+        $canalSolicitado = $request->input('canal');
+        if (!in_array($canalSolicitado, ['whatsapp', 'email'], true)) {
+            $canalSolicitado = !empty($precadastro->whatsapp) ? 'whatsapp' : 'email';
+        }
+        $destino = $canalSolicitado === 'whatsapp'
+            ? ($precadastro->whatsapp ?: $convite->destino_whatsapp)
+            : ($precadastro->email ?: $convite->destino_email);
+
+        if (empty($destino)) {
+            $canalSolicitado = !empty($precadastro->email) ? 'email' : 'whatsapp';
+            $destino = $canalSolicitado === 'email' ? $precadastro->email : $precadastro->whatsapp;
+        }
+
+        if (empty($destino)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Nenhum WhatsApp ou E-mail cadastrado para envio do código OTP.',
+            ], 422);
+        }
+
+        $plainCode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+
+        $otp = ParceiroOtp::create([
+            'convite_id' => $convite->id,
+            'precadastro_id' => $precadastro->id,
+            'codigo_hash' => Hash::make($plainCode),
+            'canal' => $canalSolicitado,
+            'destino' => $destino,
+            'tentativas' => 0,
+            'max_tentativas' => 5,
+            'expira_em' => now()->addMinutes(10),
+            'ip_solicitacao' => $request->ip(),
+        ]);
+
+        $envio = $this->messagingService->enviarOtp($otp, $plainCode, $precadastro);
+        if (!($envio['ok'] ?? false)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Falha ao enviar código OTP: ' . ($envio['erro'] ?? 'verifique os canais configurados.'),
+            ], 422);
+        }
+
+        $precadastro->registrarHistorico(
+            'OTP_ENVIADO',
+            $precadastro->status,
+            $precadastro->status,
+            null,
+            'CLIENTE',
+            "Código OTP solicitado e enviado via {$otp->canal}.",
+            ['otp_id' => $otp->id, 'canal' => $otp->canal],
+            $request->ip()
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "Código de 6 dígitos enviado via " . strtoupper($otp->canal) . "!",
+            'data' => [
+                'canal' => $otp->canal,
+                'expira_em' => $otp->expira_em->toIso8601String(),
+                'cooldown_segundos' => 60,
+            ],
+        ]);
+    }
+
+    public function accept(Request $request, string $token)
+    {
+        if (Auth::check()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bloqueio antifraude: usuários autenticados no Zé Cotação não podem concluir o aceite no link público do cliente.',
+            ], 403);
+        }
+
+        $convite = $this->resolveConvite($token);
+        if (!$convite || !$convite->estaValido() || !$convite->precadastro) {
+            return response()->json(['success' => false, 'message' => 'Convite inválido ou expirado.'], 410);
+        }
+
+        $precadastro = $convite->precadastro;
+
+        $validator = Validator::make($request->all(), [
+            'aceite_termo' => 'required|accepted',
+            'codigo_otp' => 'required|string|size:6',
+            'fingerprint' => 'nullable|string|max:128',
+            'gps_latitude' => 'nullable|numeric|between:-90,90',
+            'gps_longitude' => 'nullable|numeric|between:-180,180',
+            'gps_precisao_m' => 'nullable|numeric|min:0',
+        ], [
+            'aceite_termo.accepted' => 'É obrigatório ler e aceitar o Termo de Cadastro.',
+            'codigo_otp.required' => 'Informe o código OTP de 6 dígitos.',
+            'codigo_otp.size' => 'O código OTP deve conter exatamente 6 dígitos.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        // 1. Verifica documentos obrigatórios configurados para o tipo de pessoa
+        $docsConfig = $this->consultaService->getDocumentosConfig($precadastro->tipo_pessoa);
+        $tiposEnviados = $precadastro->documentos()->pluck('tipo_documento')->unique()->all();
+        $faltantes = [];
+        foreach ($docsConfig as $docConf) {
+            if (!empty($docConf['obrigatorio']) && !in_array($docConf['codigo'], $tiposEnviados, true)) {
+                $faltantes[] = $docConf['label'];
+            }
+        }
+        if (!empty($faltantes)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Envie os documentos obrigatórios antes de confirmar: ' . implode(', ', $faltantes) . '.',
+            ], 422);
+        }
+
+        // 2. Valida código OTP
+        $otp = ParceiroOtp::where('convite_id', $convite->id)
+            ->whereNull('verificado_em')
+            ->where('expira_em', '>', now())
+            ->latest('id')
+            ->first();
+
+        if (!$otp) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Código OTP expirado ou inexistente. Solicite um novo código.',
+            ], 422);
+        }
+
+        if ($otp->tentativas >= $otp->max_tentativas) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Número máximo de tentativas excedido para este código. Solicite um novo OTP.',
+            ], 422);
+        }
+
+        if (!Hash::check(trim((string) $request->input('codigo_otp')), $otp->codigo_hash)) {
+            $otp->increment('tentativas');
+            $restantes = max(0, $otp->max_tentativas - $otp->tentativas);
+            return response()->json([
+                'success' => false,
+                'message' => "Código OTP incorreto. Tentativas restantes: {$restantes}.",
+            ], 422);
+        }
+
+        $termoVersao = (string) ParametroSistema::getVal('TERMO_CADASTRO_VERSAO', 'v1.0');
+        $termoTexto = (string) ParametroSistema::getVal('TERMO_CADASTRO_TEXTO', '');
+        $termoHash = hash('sha256', $termoTexto);
+
+        $aceite = DB::transaction(function () use ($precadastro, $convite, $otp, $request, $termoVersao, $termoHash) {
+            $otp->update(['verificado_em' => now()]);
+            $convite->update(['usado_em' => now()]);
+
+            $aceite = ParceiroAceite::create([
+                'precadastro_id' => $precadastro->id,
+                'convite_id' => $convite->id,
+                'termo_versao' => $termoVersao,
+                'termo_texto_hash' => $termoHash,
+                'ip' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+                'fingerprint' => $request->input('fingerprint'),
+                'gps_latitude' => $request->input('gps_latitude'),
+                'gps_longitude' => $request->input('gps_longitude'),
+                'gps_precisao_m' => $request->input('gps_precisao_m'),
+                'aceito_em' => now(),
+            ]);
+
+            $avaliacaoInicial = $this->antifraudService->avaliarAceite($precadastro, $aceite);
+            $aceite->update([
+                'nivel_alerta' => $avaliacaoInicial['nivel_alerta'],
+                'alertas_json' => $avaliacaoInicial['alertas'],
+            ]);
+
+            $statusAnterior = $precadastro->status;
+            $precadastro->update([
+                'status' => ParceiroPrecadastro::STATUS_CLIENTE_CONFIRMOU,
+                'cliente_confirmou_em' => now(),
+            ]);
+
+            $precadastro->registrarHistorico(
+                'CLIENTE_CONFIRMOU_ACEITE',
+                $statusAnterior,
+                ParceiroPrecadastro::STATUS_CLIENTE_CONFIRMOU,
+                null,
+                'CLIENTE',
+                "Cliente confirmou cadastro via OTP ({$termoVersao}) — Alerta inicial: {$avaliacaoInicial['nivel_alerta']}.",
+                ['aceite_id' => $aceite->id, 'nivel_alerta' => $avaliacaoInicial['nivel_alerta']],
+                $request->ip()
+            );
+
+            // Notifica aprovadores ativos (exceto o criador)
+            $aprovadores = User::where('ativo', true)
+                ->where('pode_aprovar_cadastro', true)
+                ->where('id', '!=', $precadastro->criado_por_id)
+                ->pluck('id');
+
+            foreach ($aprovadores as $aprovadorId) {
+                Notificacao::create([
+                    'usuario_id' => $aprovadorId,
+                    'titulo' => 'Novo cadastro aguardando aprovação',
+                    'mensagem' => "{$precadastro->razao_social} ({$precadastro->cpf_cnpj}) confirmou o pré-cadastro #{$precadastro->id}.",
+                    'link' => "/aprovacoes-parceiros/{$precadastro->id}",
+                    'lida' => false,
+                ]);
+            }
+
+            return $aceite;
+        });
+
+        EnriquecerAceitePrecadastroJob::dispatch($aceite->id);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Cadastro confirmado com sucesso! Nossa equipe comercial fará a validação final.',
+            'data' => [
+                'status' => ParceiroPrecadastro::STATUS_CLIENTE_CONFIRMOU,
+            ],
+        ]);
+    }
+}

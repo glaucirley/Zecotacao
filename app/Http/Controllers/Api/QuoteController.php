@@ -230,6 +230,17 @@ class QuoteController extends Controller
             return DB::transaction(function () use ($request, $repId, $user) {
                 $partner = \App\Models\Parceiro::findOrFail($request->input('parceiro_id'));
 
+                if (filter_var(\App\Models\ParametroSistema::getVal('BLOQUEAR_COTACAO_SEM_CODPARC', false), FILTER_VALIDATE_BOOLEAN)) {
+                    $codparcVal = trim((string) ($partner->codigo_sankhya ?? ''));
+                    if ($codparcVal === '' || stripos($codparcVal, 'TEMP') === 0 || !preg_match('/^\d+$/', $codparcVal)) {
+                        return response()->json([
+                            'error' => 'PARCEIRO_SEM_CODPARC',
+                            'code' => 'PARCEIRO_SEM_CODPARC',
+                            'message' => "O cliente '{$partner->razao_social}' ainda não possui CODPARC definitivo no Sankhya. Conclua a aprovação do pré-cadastro antes de gerar cotação.",
+                        ], 422);
+                    }
+                }
+
                 // Validação de Proteção de Carteira (AD_CARTLIVRE)
                 $restringir = filter_var(\App\Models\ParametroSistema::getVal('RESTRINGIR_CLIENTES_POR_REPRESENTANTE', true), FILTER_VALIDATE_BOOLEAN);
                 $isSuperRole = $user->isAdministrador() || $user->isDiretor() || $user->isFaturamento() || $user->isSuporte() || ($user->papel === 'suporte');

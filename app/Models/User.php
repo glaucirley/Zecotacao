@@ -25,6 +25,7 @@ class User extends Authenticatable
         'ativo',
         'permissoes_dashboard',
         'acesso_chat',
+        'pode_aprovar_cadastro',
     ];
 
     protected $hidden = [
@@ -40,6 +41,7 @@ class User extends Authenticatable
             'limite_desconto_percentual' => 'decimal:2',
             'permissoes_dashboard' => 'array',
             'acesso_chat' => 'boolean',
+            'pode_aprovar_cadastro' => 'boolean',
         ];
     }
 
@@ -106,6 +108,11 @@ class User extends Authenticatable
     public function isSuporte(): bool
     {
         return $this->papel === 'suporte';
+    }
+
+    public function podeAprovarCadastro(): bool
+    {
+        return (bool) $this->pode_aprovar_cadastro;
     }
 
     /**

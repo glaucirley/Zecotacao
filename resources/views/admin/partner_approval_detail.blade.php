@@ -1,0 +1,330 @@
+@extends('layouts.app')
+
+@section('page_title', 'Análise de Pré-Cadastro #' . $precadastroId)
+
+@section('styles')
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>
+    .det-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; }
+    @media (max-width: 960px) { .det-grid { grid-template-columns: 1fr; } }
+    .cmp-row { display: grid; grid-template-columns: 140px 1fr 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+    .cmp-diff { background: #fffbeb; }
+    .risk-box { padding: 10px 12px; border-radius: 10px; margin-bottom: 8px; font-size: 12.5px; }
+    .risk-ALTO { background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; }
+    .risk-MEDIO { background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; }
+    .risk-INFO { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
+    #antifraud-map { height: 240px; border-radius: 12px; border: 1px solid #e2e8f0; margin-top: 10px; z-index: 1; }
+</style>
+@endsection
+
+@section('content')
+<div id="detail-root">
+    <div class="card" style="text-align:center; padding:36px; color:#64748b;">Carregando dossiê completo do pré-cadastro...</div>
+</div>
+@endsection
+
+@section('scripts')
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+    const API_URL = "{{ url('/api/v1') }}";
+    const PRECADASTRO_ID = {{ (int) $precadastroId }};
+    const CURRENT_USER_ID = {{ (int) auth()->id() }};
+    const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    let metaCache = { tabelas_preco: [], vendedores: [] };
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        await loadMeta();
+        await loadDetail();
+    });
+
+    async function loadMeta() {
+        try {
+            const res = await fetch(`${API_URL}/precadastros/meta`);
+            const json = await res.json();
+            if (json.success) metaCache = json.data;
+        } catch (e) {}
+    }
+
+    async function loadDetail() {
+        const res = await fetch(`${API_URL}/precadastros/${PRECADASTRO_ID}`);
+        const json = await res.json();
+        const root = document.getElementById('detail-root');
+        if (!json.success) {
+            root.innerHTML = `<div class="card" style="color:#b91c1c;">${escapeHtml(json.message || 'Erro ao carregar.')}</div>`;
+            return;
+        }
+
+        const p = json.data;
+        const receita = p.snapshot_receita || {};
+        const aceite = p.ultimo_aceite || null;
+        const repCheckin = (p.checkins_representante && p.checkins_representante[0]) || null;
+        const isSelfCreated = p.criado_por_id === CURRENT_USER_ID;
+        const hasHighRisk = aceite && aceite.nivel_alerta === 'ALTO';
+        const needsPhoneConf = hasHighRisk && !p.confirmacao_telefonica_em;
+        const canDecide = !isSelfCreated && p.status === 'CLIENTE_CONFIRMOU';
+
+        const fieldsCmp = [
+            ['Razão Social', p.razao_social, receita.razao_social],
+            ['Nome Fantasia', p.nome_fantasia, receita.nome_fantasia],
+            ['CEP', p.cep, receita.cep],
+            ['Endereço', `${p.logradouro || ''}, ${p.numero || ''}`, `${receita.logradouro || ''}, ${receita.numero || ''}`],
+            ['Bairro', p.bairro, receita.bairro],
+            ['Cidade / UF', `${p.cidade || ''}/${p.uf || ''}`, `${receita.cidade || ''}/${receita.uf || ''}`],
+            ['Telefone', p.telefone || p.whatsapp, receita.telefone],
+            ['E-mail', p.email, receita.email],
+        ].map(([lbl, inf, rec]) => {
+            const diff = rec && String(inf || '').trim().toLowerCase() !== String(rec || '').trim().toLowerCase();
+            return `
+                <div class="cmp-row ${diff ? 'cmp-diff' : ''}">
+                    <strong style="color:#475569;">${escapeHtml(lbl)}</strong>
+                    <div>${escapeHtml(inf || '-')}</div>
+                    <div style="color:#64748b;">${escapeHtml(rec || '(Manual / N/D)')}</div>
+                </div>
+            `;
+        }).join('');
+
+        const docsHtml = (p.documentos || []).map(d => `
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; margin-bottom:6px; font-size:13px;">
+                <div>
+                    <strong>${escapeHtml(d.rotulo_documento || d.tipo_documento)}</strong>
+                    <div style="font-size:11.5px; color:#64748b;">${escapeHtml(d.nome_original)} • Enviado por ${escapeHtml(d.enviado_por)}</div>
+                </div>
+                <a href="${API_URL}/precadastros/${p.id}/documentos/${d.id}/download" target="_blank" class="btn btn-outline" style="padding:5px 10px; font-size:12px; text-decoration:none;">Visualizar</a>
+            </div>
+        `).join('') || `<p style="color:#64748b; font-size:13px;">Nenhum documento anexado.</p>`;
+
+        const alertasHtml = (aceite && Array.isArray(aceite.alertas_json) && aceite.alertas_json.length > 0)
+            ? aceite.alertas_json.map(a => `<div class="risk-box risk-${escapeHtml(a.nivel)}"><strong>[${escapeHtml(a.nivel)}] ${escapeHtml(a.titulo)}</strong><div>${escapeHtml(a.detalhe)}</div></div>`).join('')
+            : `<div style="padding:10px; border-radius:8px; background:#dcfce7; color:#166534; font-size:12.5px;">Nenhum alerta antifraude detectado.</div>`;
+
+        const codtabOptions = (metaCache.tabelas_preco || []).map(t =>
+            `<option value="${escapeHtml(t.codigo_sankhya)}" ${String(p.codtab || '') === String(t.codigo_sankhya) ? 'selected' : ''}>${escapeHtml(t.codigo_sankhya)} — ${escapeHtml(t.nome_tabela)}</option>`
+        ).join('');
+
+        const codvendOptions = (metaCache.vendedores || []).map(v =>
+            `<option value="${escapeHtml(v.codigo_sankhya)}" ${String(p.codvend || p.criador?.codigo_sankhya || '') === String(v.codigo_sankhya) ? 'selected' : ''}>${escapeHtml(v.codigo_sankhya)} — ${escapeHtml(v.nome)}</option>`
+        ).join('');
+
+        root.innerHTML = `
+            ${isSelfCreated ? `<div class="card" style="background:#fef2f2; border:1px solid #fca5a5; color:#991b1b; margin-bottom:16px;"><strong>Bloqueio de Autoaprovação:</strong> você criou este pré-cadastro e não pode aprovar, devolver ou recusar.</div>` : ''}
+
+            <div class="det-grid">
+                <div>
+                    <div class="card" style="margin-bottom:18px;">
+                        <div class="card-header">
+                            <div>
+                                <h3 style="margin:0;">${escapeHtml(p.razao_social)}</h3>
+                                <span style="font-size:12.5px; color:#64748b;">${escapeHtml(p.tipo_pessoa)} • Doc: ${escapeHtml(p.cpf_cnpj)} • Status: <strong>${escapeHtml(p.status)}</strong></span>
+                            </div>
+                        </div>
+                        <div class="cmp-row" style="font-weight:700; color:#0f172a; background:#f8fafc;">
+                            <div>Campo</div>
+                            <div>Informado / Cliente</div>
+                            <div>Receita Federal</div>
+                        </div>
+                        ${fieldsCmp}
+                    </div>
+
+                    <div class="card" style="margin-bottom:18px;">
+                        <h3 style="margin-top:0;">Documentos Anexados</h3>
+                        ${docsHtml}
+                    </div>
+
+                    <div class="card">
+                        <h3 style="margin-top:0;">Histórico de Auditoria</h3>
+                        ${(p.historico || []).map(h => `
+                            <div style="font-size:12.5px; padding:7px 0; border-bottom:1px solid #f1f5f9;">
+                                <strong>${escapeHtml(h.evento)}</strong> — ${escapeHtml(h.descricao || '')}
+                                <div style="font-size:11px; color:#94a3b8;">${new Date(h.created_at).toLocaleString('pt-BR')} • IP: ${escapeHtml(h.ip || '-')}</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+
+                <div>
+                    <div class="card" style="margin-bottom:18px;">
+                        <h3 style="margin-top:0;">Check-in &amp; Antifraude (Nível: ${escapeHtml(aceite?.nivel_alerta || 'PENDENTE')})</h3>
+                        ${aceite ? `
+                            <div style="font-size:12.5px; color:#334155; margin-bottom:10px;">
+                                <div><strong>Termo:</strong> ${escapeHtml(aceite.termo_versao)} em ${new Date(aceite.aceito_em).toLocaleString('pt-BR')}</div>
+                                <div><strong>IP Cliente:</strong> ${escapeHtml(aceite.ip || '-')} (${escapeHtml(aceite.ip_cidade || '-')}/${escapeHtml(aceite.ip_uf || '-')}, ISP: ${escapeHtml(aceite.isp || '-')})</div>
+                                <div><strong>Fingerprint Cliente:</strong> ${escapeHtml(aceite.fingerprint || '-')}</div>
+                                <div><strong>Distância GPS × Endereço:</strong> ${aceite.distancia_km !== null ? aceite.distancia_km + ' km' : 'N/D'}</div>
+                                ${repCheckin ? `<div><strong>IP/FP Representante:</strong> ${escapeHtml(repCheckin.ip || '-')} / ${escapeHtml(repCheckin.fingerprint || '-')}</div>` : ''}
+                            </div>
+                        ` : '<p style="font-size:13px; color:#64748b;">Cliente ainda não realizou aceite via OTP.</p>'}
+
+                        ${alertasHtml}
+                        <div id="antifraud-map"></div>
+
+                        ${hasHighRisk ? `
+                            <div style="margin-top:12px; padding:12px; border:1px solid #fca5a5; border-radius:10px; background:#fef2f2;">
+                                <strong style="font-size:13px; color:#991b1b;">Confirmação Telefônica Obrigatória (Alerta ALTO)</strong>
+                                ${p.confirmacao_telefonica_em ? `
+                                    <div style="font-size:12.5px; color:#166534; margin-top:6px;">
+                                        ✓ Confirmado em ${new Date(p.confirmacao_telefonica_em).toLocaleString('pt-BR')}: ${escapeHtml(p.confirmacao_telefonica_obs)}
+                                    </div>
+                                ` : `
+                                    <textarea id="conf-tel-obs" class="form-control" rows="2" placeholder="Registre com quem falou e o número discado..." style="margin-top:8px;"></textarea>
+                                    <button type="button" class="btn btn-outline" style="margin-top:8px;" onclick="registerPhoneCheck()" ${isSelfCreated ? 'disabled' : ''}>Registrar Confirmação Telefônica</button>
+                                `}
+                            </div>
+                        ` : ''}
+                    </div>
+
+                    <div class="card">
+                        <h3 style="margin-top:0;">Parametrização Comercial (Sankhya) e Decisão</h3>
+                        <div class="form-group" style="margin-bottom:10px;">
+                            <label class="form-label">Código Região (CODREG) *</label>
+                            <input type="text" id="ap-codreg" class="form-control" value="${escapeHtml(p.codreg || '')}" placeholder="Ex: 1">
+                        </div>
+                        <div class="form-group" style="margin-bottom:10px;">
+                            <label class="form-label">Tabela de Preço (CODTAB) *</label>
+                            <select id="ap-codtab" class="form-control">
+                                <option value="">Selecione ou informe...</option>
+                                ${codtabOptions}
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin-bottom:10px;">
+                            <label class="form-label">Tipo de Parceiro (CODTIPPARC) *</label>
+                            <input type="text" id="ap-codtipparc" class="form-control" value="${escapeHtml(p.codtipparc || '')}" placeholder="Ex: 10100">
+                        </div>
+                        <div class="form-group" style="margin-bottom:10px;">
+                            <label class="form-label">Classificação ICMS (CLASSIFICMS) *</label>
+                            <select id="ap-classificms" class="form-control">
+                                <option value="C" ${p.classificms === 'C' ? 'selected' : ''}>C — Consumidor Final Não Contribuinte</option>
+                                <option value="R" ${p.classificms === 'R' ? 'selected' : ''}>R — Revendedor / Contribuinte</option>
+                                <option value="I" ${p.classificms === 'I' ? 'selected' : ''}>I — Industrial</option>
+                                <option value="P" ${p.classificms === 'P' ? 'selected' : ''}>P — Produtor Rural</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin-bottom:10px;">
+                            <label class="form-label">Limite de Crédito (R$)</label>
+                            <input type="number" step="0.01" id="ap-limcred" class="form-control" value="${escapeHtml(p.limcred || '0')}">
+                        </div>
+                        <div class="form-group" style="margin-bottom:10px;">
+                            <label class="form-label">Vendedor Responsável (CODVEND) *</label>
+                            <select id="ap-codvend" class="form-control">
+                                <option value="">Selecione...</option>
+                                ${codvendOptions}
+                            </select>
+                        </div>
+                        <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:14px;">
+                            <input type="checkbox" id="ap-bloquear" ${p.bloquear ? 'checked' : ''}>
+                            Iniciar bloqueado no financeiro (BLOQUEAR = S)
+                        </label>
+
+                        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+                            <button type="button" class="btn btn-primary" onclick="approvePartner()" ${(!canDecide || needsPhoneConf) ? 'disabled' : ''} style="flex:1; font-weight:700;">Aprovar Cadastro</button>
+                        </div>
+
+                        <div style="border-top:1px solid #e2e8f0; padding-top:12px;">
+                            <label class="form-label">Motivo (para Devolver ou Recusar)</label>
+                            <textarea id="ap-motivo" class="form-control" rows="2" placeholder="Descreva o motivo caso devolva ou recuse..."></textarea>
+                            <div style="display:flex; gap:8px; margin-top:8px;">
+                                <button type="button" class="btn btn-outline" onclick="returnPartner()" ${!canDecide ? 'disabled' : ''} style="flex:1; color:#c2410c; border-color:#fdba74;">Devolver p/ Ajuste</button>
+                                <button type="button" class="btn btn-outline" onclick="rejectPartner()" ${!canDecide ? 'disabled' : ''} style="flex:1; color:#dc2626; border-color:#fca5a5;">Recusar</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        renderMap(aceite, repCheckin);
+    }
+
+    function renderMap(aceite, repCheckin) {
+        const mapEl = document.getElementById('antifraud-map');
+        if (!mapEl || typeof L === 'undefined') return;
+
+        const points = [];
+        if (aceite?.gps_latitude && aceite?.gps_longitude) {
+            points.push({ lat: aceite.gps_latitude, lng: aceite.gps_longitude, label: 'GPS Cliente (Aceite)' });
+        }
+        if (aceite?.endereco_latitude && aceite?.endereco_longitude) {
+            points.push({ lat: aceite.endereco_latitude, lng: aceite.endereco_longitude, label: 'Endereço Cadastrado' });
+        }
+        if (repCheckin?.gps_latitude && repCheckin?.gps_longitude) {
+            points.push({ lat: repCheckin.gps_latitude, lng: repCheckin.gps_longitude, label: 'GPS Representante' });
+        }
+
+        if (points.length === 0) {
+            mapEl.innerHTML = `<div style="display:flex; align-items:center; justify-content:center; height:100%; color:#64748b; font-size:12.5px;">Sem coordenadas GPS/geocodificação para exibir no mapa.</div>`;
+            return;
+        }
+
+        const map = L.map('antifraud-map');
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+
+        const bounds = [];
+        points.forEach(pt => {
+            L.marker([pt.lat, pt.lng]).addTo(map).bindPopup(escapeHtml(pt.label));
+            bounds.push([pt.lat, pt.lng]);
+        });
+        if (bounds.length === 1) {
+            map.setView(bounds[0], 14);
+        } else {
+            map.fitBounds(bounds, { padding: [30, 30] });
+        }
+    }
+
+    async function registerPhoneCheck() {
+        const obs = document.getElementById('conf-tel-obs').value.trim();
+        const res = await fetch(`${API_URL}/precadastros/${PRECADASTRO_ID}/confirmacao-telefonica`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+            body: JSON.stringify({ observacao: obs })
+        });
+        const json = await res.json();
+        showToast(json.message, json.success ? 'success' : 'error');
+        if (json.success) loadDetail();
+    }
+
+    async function approvePartner() {
+        const payload = {
+            codreg: document.getElementById('ap-codreg').value.trim(),
+            codtab: document.getElementById('ap-codtab').value.trim(),
+            codtipparc: document.getElementById('ap-codtipparc').value.trim(),
+            classificms: document.getElementById('ap-classificms').value.trim(),
+            limcred: parseFloat(document.getElementById('ap-limcred').value || '0'),
+            bloquear: document.getElementById('ap-bloquear').checked,
+            codvend: document.getElementById('ap-codvend').value.trim(),
+        };
+        const res = await fetch(`${API_URL}/precadastros/${PRECADASTRO_ID}/aprovar`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+            body: JSON.stringify(payload)
+        });
+        const json = await res.json();
+        showToast(json.message, json.success ? 'success' : 'error');
+        if (json.success) loadDetail();
+    }
+
+    async function returnPartner() {
+        const motivo = document.getElementById('ap-motivo').value.trim();
+        const res = await fetch(`${API_URL}/precadastros/${PRECADASTRO_ID}/devolver`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+            body: JSON.stringify({ motivo })
+        });
+        const json = await res.json();
+        showToast(json.message, json.success ? 'success' : 'error');
+        if (json.success) loadDetail();
+    }
+
+    async function rejectPartner() {
+        const motivo = document.getElementById('ap-motivo').value.trim();
+        const res = await fetch(`${API_URL}/precadastros/${PRECADASTRO_ID}/recusar`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+            body: JSON.stringify({ motivo })
+        });
+        const json = await res.json();
+        showToast(json.message, json.success ? 'success' : 'error');
+        if (json.success) loadDetail();
+    }
+</script>
+@endsection

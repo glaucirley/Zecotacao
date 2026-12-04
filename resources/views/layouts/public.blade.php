@@ -6,6 +6,7 @@
     <title>Zé Cotação — Cotação Comercial</title>
     <link rel="stylesheet" href="{{ asset('css/style.css') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    @yield('head_meta')
     <link rel="icon" type="image/png" href="{{ asset('brand-logo.png') }}">
     <link rel="shortcut icon" href="{{ asset('favicon.ico') }}">
     <link rel="apple-touch-icon" href="{{ asset('brand-logo.png') }}">
@@ -75,7 +76,7 @@
             <h2 style="color: var(--color-primary); font-size: 20px; font-weight: 700;">Zé <span style="font-weight: 400; color: var(--color-text-muted);">Cotação</span></h2>
         </div>
         <div>
-            <span class="user-role-label" style="background-color: #3b82f6;">Representante</span>
+            <span class="user-role-label" style="background-color: #3b82f6;">@yield('public_badge', 'Representante')</span>
         </div>
     </header>
 
