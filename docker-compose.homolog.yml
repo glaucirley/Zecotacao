@@ -1,0 +1,69 @@
+services:
+  app:
+    build: .
+    container_name: zecotacao_homolog_app
+    env_file:
+      - .env.homolog
+    ports:
+      - "8088:80"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - homolog_storage_private:/var/www/html/storage/app/private
+    restart: unless-stopped
+
+  mysql:
+    image: mysql:8.0
+    container_name: zecotacao_homolog_mysql
+    ports:
+      - "3307:3306"
+    environment:
+      MYSQL_DATABASE: zecotacao_homolog
+      MYSQL_USER: zecotacao
+      MYSQL_PASSWORD: homolog_secret
+      MYSQL_ROOT_PASSWORD: root_homolog_secret
+    volumes:
+      - homolog_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot_homolog_secret"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: zecotacao_homolog_minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    volumes:
+      - homolog_minio_data:/data
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: zecotacao_homolog_mailpit
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+    restart: unless-stopped
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: zecotacao_homolog_tunnel
+    profiles:
+      - tunnel
+    command: tunnel --no-autoupdate --url http://app:80
+    depends_on:
+      - app
+
+volumes:
+  homolog_mysql_data:
+  homolog_storage_private:
+  homolog_minio_data:

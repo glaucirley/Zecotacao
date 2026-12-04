@@ -67,6 +67,7 @@
     @yield('styles')
 </head>
 <body style="background-color: var(--color-bg);">
+@include('partials.homolog-banner')
 
     <!-- Header bar for representative cotação -->
     <header class="navbar" style="padding: 0 40px; box-shadow: var(--shadow-sm); margin-bottom: 24px;">

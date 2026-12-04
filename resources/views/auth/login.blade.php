@@ -10,6 +10,7 @@
     <link rel="apple-touch-icon" href="{{ asset('brand-logo.png') }}">
 </head>
 <body class="centered-layout">
+    @include('partials.homolog-banner', ['fixed' => true])
 
     <div class="auth-card">
         <div class="logo-header">

@@ -275,6 +275,7 @@
     @yield('styles')
 </head>
 <body>
+    @include('partials.homolog-banner')
 
     <div class="app-container">
         <script>

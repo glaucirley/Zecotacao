@@ -37,20 +37,31 @@ COPY . .
 # Instala dependências de produção do Composer
 RUN composer install --no-dev --optimize-autoloader --no-interaction --no-scripts
 
-# Garante permissões do Laravel
+# Garante permissões do Laravel e descobre apenas pacotes de produção
 RUN mkdir -p /var/www/html/storage /var/www/html/bootstrap/cache \
+    && rm -f /var/www/html/bootstrap/cache/*.php \
     && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache \
-    && chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
+    && chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache \
+    && php artisan package:discover --ansi
 
 # Configuração do Nginx
 COPY nginx.conf /etc/nginx/http.d/default.conf
 
-# Otimização do PHP-FPM (evita fila em requisições simultâneas) e OPcache
+# Otimização do PHP-FPM (evita fila em requisições simultâneas), OPcache e Uploads
 RUN printf "[www]\npm = dynamic\npm.max_children = 25\npm.start_servers = 5\npm.min_spare_servers = 3\npm.max_spare_servers = 10\npm.max_requests = 500\n" \
     > /usr/local/etc/php-fpm.d/zz-zecotacao.conf \
     && printf "opcache.enable=1\nopcache.memory_consumption=128\nopcache.interned_strings_buffer=16\nopcache.max_accelerated_files=10000\nopcache.validate_timestamps=1\nopcache.revalidate_freq=2\n" \
-    > /usr/local/etc/php/conf.d/zz-opcache.ini
+    > /usr/local/etc/php/conf.d/zz-opcache.ini \
+    && printf "upload_max_filesize = 12M\npost_max_size = 25M\nmax_execution_time = 120\n" \
+    > /usr/local/etc/php/conf.d/zz-uploads.ini
+
+# Configuração do Supervisor e Entrypoint
+COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN ln -sf /etc/supervisor/conf.d/supervisord.conf /etc/supervisord.conf \
+    && sed -i 's/\r$//' /usr/local/bin/entrypoint.sh \
+    && chmod +x /usr/local/bin/entrypoint.sh
 
 EXPOSE 80
 
-CMD ["/bin/sh", "-c", "php artisan migrate --force ; php-fpm -D && nginx -g 'daemon off;'"]
+CMD ["/usr/local/bin/entrypoint.sh"]

@@ -324,6 +324,7 @@
 </head>
 <body>
     <div class="mobile-container">
+        @include('partials.homolog-banner')
         <!-- Cabeçalho Mobile -->
         <header class="app-header">
             <div class="header-top">
