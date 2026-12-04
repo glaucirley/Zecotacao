@@ -1151,6 +1151,19 @@
             </div>
         </div>
 
+        <!-- Bulk Selection Toolbar (Visible only when quote is editable and has items) -->
+        <div id="bulk-items-toolbar" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
+            <label style="display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; font-size: 12.5px; font-weight: 600; color: #334155;">
+                <input type="checkbox" id="select-all-items-cb" onchange="toggleSelectAllVisibleItems(this.checked)" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--color-primary);">
+                <span>Selecionar todos</span>
+                <span id="selected-items-counter" style="font-size: 12px; font-weight: 600; color: #64748b;">(0 selecionados)</span>
+            </label>
+            <button type="button" id="btn-bulk-delete-items" onclick="deleteSelectedItems()" disabled
+                    style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 700; border: 1px solid #fecaca; background: #fee2e2; color: #b91c1c; cursor: not-allowed; opacity: 0.5; transition: all 0.15s ease;">
+                <span>🗑️ Excluir Selecionados</span>
+            </button>
+        </div>
+
         <!-- Compact Item Cards Container (Replacing heavy table) -->
         <div id="items-cards-container" class="items-cards-container" style="display: flex; flex-direction: column; gap: 10px;">
             <!-- Dynamically injected 3-line compact item cards -->
@@ -2976,6 +2989,8 @@
     let currentFilterTab = 'all'; // 'all', 'attention', 'approved'
     let currentSearchQuery = '';
     let currentSortMode = 'default';
+    const selectedItemIds = new Set();
+    let lastRenderedItemIds = [];
     try {
         const savedSort = sessionStorage.getItem('zecotacao_item_sort');
         if (savedSort) currentSortMode = savedSort;
@@ -3245,15 +3260,24 @@
 
         if (!confirm(`Deseja remover todos os ${restrictedItems.length} itens não permitidos desta cotação?`)) return;
 
-        for (const item of restrictedItems) {
-            try {
-                await fetch(`${QUOTE_BASE_URL}/itens/${item.id}`, { method: "DELETE" });
-            } catch (e) {
-                console.error("Erro ao remover item restrito:", e);
+        try {
+            const res = await fetch(`${QUOTE_BASE_URL}/itens/excluir-lote`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ item_ids: restrictedItems.map(i => i.id) })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.success) {
+                restrictedItems.forEach(i => selectedItemIds.delete(i.id));
+                await loadData();
+                showToast(data.message || "Itens não permitidos removidos com sucesso.", "success");
+            } else {
+                showToast(data.message || data.error || "Erro ao remover itens restritos.", "error");
             }
+        } catch (e) {
+            console.error("Erro ao remover itens restritos:", e);
+            showToast("Erro de conexão ao remover itens restritos.", "error");
         }
-        await loadData();
-        showToast("Itens não permitidos removidos com sucesso.", "success");
     }
 
     function renderUnfoundItemsPanel() {
@@ -3520,6 +3544,8 @@
             });
         }
 
+        lastRenderedItemIds = filtered.map(it => it.id);
+
         if (filtered.length === 0) {
             if (currentFilterTab === 'unfound') {
                 container.innerHTML = `
@@ -3589,6 +3615,7 @@
                             <!-- LINHA 1: descrição em destaque + código + unidade + etiqueta status + lixeira -->
                             <div class="item-line-1">
                                 <div class="item-desc-wrap" style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                                    ${!isEditingLocked ? `<input type="checkbox" class="item-select-cb" data-item-id="${item.id}" ${selectedItemIds.has(item.id) ? 'checked' : ''} onchange="toggleItemSelection(${item.id}, this.checked)" style="width:16px; height:16px; cursor:pointer; accent-color:var(--color-primary); flex-shrink:0;" title="Selecionar item">` : ''}
                                     <span class="item-desc" style="font-weight:700; ${isRejected ? 'color:#991b1b;' : (isUnfound ? 'color:#be123c;' : '')}">${escapeHtml(isUnfound ? (item.descricao_original || prodDesc) : prodDesc)}</span>
                                     <span class="item-code-un" style="color:var(--color-text-muted); font-size:12px;">${isUnfound ? 'Sem código no catálogo' : '#' + escapeHtml(prodCode)} · ${escapeHtml(prodUn)}${prodMarca ? ' · ' + escapeHtml(prodMarca) : ''}</span>
                                     ${!isUnfound && prodStock !== null ? `
@@ -3744,6 +3771,7 @@
         updateJustificationPanelVisibility();
         
         recalculateTotalsFromState();
+        updateBulkSelectionUI();
     }
 
     function roundUpCents(val) {
@@ -4259,6 +4287,122 @@
             }
         } catch (e) {
             showToast("Erro de conexão.", 'error');
+        }
+    }
+
+    function toggleItemSelection(itemId, isChecked) {
+        if (isChecked) {
+            selectedItemIds.add(itemId);
+        } else {
+            selectedItemIds.delete(itemId);
+        }
+        updateBulkSelectionUI();
+    }
+
+    function toggleSelectAllVisibleItems(isChecked) {
+        if (!Array.isArray(lastRenderedItemIds)) return;
+        lastRenderedItemIds.forEach(id => {
+            if (isChecked) {
+                selectedItemIds.add(id);
+            } else {
+                selectedItemIds.delete(id);
+            }
+        });
+        document.querySelectorAll('.item-select-cb').forEach(cb => {
+            cb.checked = isChecked;
+        });
+        updateBulkSelectionUI();
+    }
+
+    function updateBulkSelectionUI() {
+        if (quote && Array.isArray(quote.itens)) {
+            const validSet = new Set(quote.itens.map(i => i.id));
+            for (const id of Array.from(selectedItemIds)) {
+                if (!validSet.has(id)) selectedItemIds.delete(id);
+            }
+        }
+
+        const toolbar = document.getElementById('bulk-items-toolbar');
+        const selectAllCb = document.getElementById('select-all-items-cb');
+        const counterEl = document.getElementById('selected-items-counter');
+        const deleteBtn = document.getElementById('btn-bulk-delete-items');
+        if (!toolbar || !selectAllCb || !counterEl || !deleteBtn) return;
+
+        const locked = Boolean(isEditingLocked || (quote && !['EM_CRIACAO', 'DEVOLVIDA'].includes(quote.status)));
+        if (locked || lastRenderedItemIds.length === 0) {
+            toolbar.style.display = 'none';
+            return;
+        }
+        toolbar.style.display = 'flex';
+
+        const visibleSelectedCount = lastRenderedItemIds.filter(id => selectedItemIds.has(id)).length;
+        selectAllCb.checked = lastRenderedItemIds.length > 0 && visibleSelectedCount === lastRenderedItemIds.length;
+        selectAllCb.indeterminate = visibleSelectedCount > 0 && visibleSelectedCount < lastRenderedItemIds.length;
+
+        const totalSelected = selectedItemIds.size;
+        counterEl.innerText = `(${totalSelected} ${totalSelected === 1 ? 'selecionado' : 'selecionados'})`;
+
+        if (totalSelected > 0) {
+            deleteBtn.disabled = false;
+            deleteBtn.style.opacity = '1';
+            deleteBtn.style.cursor = 'pointer';
+            deleteBtn.innerHTML = `<span>🗑️ Excluir Selecionados (${totalSelected})</span>`;
+        } else {
+            deleteBtn.disabled = true;
+            deleteBtn.style.opacity = '0.5';
+            deleteBtn.style.cursor = 'not-allowed';
+            deleteBtn.innerHTML = `<span>🗑️ Excluir Selecionados</span>`;
+        }
+    }
+
+    async function deleteSelectedItems() {
+        const ids = Array.from(selectedItemIds);
+        if (ids.length === 0) return;
+
+        const msg = `Deseja realmente excluir ${ids.length} item(ns) selecionado(s) desta cotação?`;
+        const confirmed = typeof appConfirmModal === 'function'
+            ? await appConfirmModal('Excluir Itens Selecionados', msg, 'Excluir Selecionados', true)
+            : confirm(msg);
+        if (!confirmed) return;
+
+        const btn = document.getElementById('btn-bulk-delete-items');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span>⏳ Excluindo...</span>';
+        }
+
+        syncDomInputsToLocalState();
+        if (autoSaveQuoteTimer) {
+            clearTimeout(autoSaveQuoteTimer);
+            autoSaveQuoteTimer = null;
+        }
+        await saveDraft(false);
+
+        try {
+            const res = await fetch(`${QUOTE_BASE_URL}/itens/excluir-lote`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ item_ids: ids })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.success) {
+                if (replacingUnfoundItemId && ids.includes(replacingUnfoundItemId)) {
+                    cancelManualInclusionReplacement();
+                }
+                selectedItemIds.clear();
+                quote.itens = (data.data && Array.isArray(data.data.itens)) ? data.data.itens : quote.itens.filter(i => !ids.includes(i.id));
+                recalculateTotalsFromState();
+                renderItems();
+                scheduleAutoSaveQuote();
+                showToast(data.message || `${ids.length} item(ns) removido(s) com sucesso!`, 'success');
+            } else {
+                showToast("Erro ao excluir itens: " + (data.message || data.error || ("HTTP " + res.status)), 'error');
+                updateBulkSelectionUI();
+            }
+        } catch (e) {
+            console.error("Erro ao excluir itens em lote:", e);
+            showToast("Erro de conexão ao excluir itens selecionados.", 'error');
+            updateBulkSelectionUI();
         }
     }
 

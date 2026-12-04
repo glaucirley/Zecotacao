@@ -1098,6 +1098,88 @@ class QuoteController extends Controller
     }
 
     /**
+     * Remove multiple items from a quote in a single atomic transaction.
+     */
+    public function removeItemsBatch(Request $request)
+    {
+        $quote = $request->cotacao;
+
+        if (!in_array($quote->status, ['EM_CRIACAO', 'DEVOLVIDA'])) {
+            return response()->json([
+                'error' => 'Status bloqueado',
+                'message' => "Esta cotação está com status {$quote->status} e não permite exclusão de itens."
+            ], 422);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'item_ids' => 'required|array|min:1',
+            'item_ids.*' => 'integer|min:1',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'error' => 'Erro de validação',
+                'message' => 'Selecione ao menos um item válido para excluir.',
+                'messages' => $validator->errors(),
+            ], 422);
+        }
+
+        $requestedIds = array_values(array_unique(array_map('intval', $request->input('item_ids', []))));
+
+        $items = CotacaoItem::with('produto')
+            ->where('cotacao_id', $quote->id)
+            ->whereIn('id', $requestedIds)
+            ->get();
+
+        if ($items->isEmpty()) {
+            return response()->json(['error' => 'Nenhum dos itens selecionados foi encontrado nesta cotação.'], 404);
+        }
+
+        try {
+            $removedCount = $items->count();
+
+            DB::transaction(function () use ($quote, $items, $removedCount) {
+                $validIds = $items->pluck('id')->all();
+                $sampleNames = $items->take(5)->map(function ($item) {
+                    return $item->descricao_original ?: ($item->produto?->descricao ?? "ID {$item->id}");
+                })->implode(', ');
+
+                CotacaoItem::where('cotacao_id', $quote->id)
+                    ->whereIn('id', $validIds)
+                    ->delete();
+
+                $this->recalculateQuoteTotals($quote);
+
+                $actor = Auth::user() ?: $quote->representante;
+                $suffix = $removedCount > 5 ? ' ...' : '';
+                $condicao = "{$removedCount} item(ns) removido(s) em lote por " . ($actor?->nome ?? 'representante') . ": {$sampleNames}{$suffix}.";
+
+                CotacaoHistorico::create([
+                    'cotacao_id' => $quote->id,
+                    'evento' => 'ITENS_REMOVIDOS_EM_LOTE',
+                    'usuario_id' => $actor?->id ?? $quote->representante_id,
+                    'papel' => $actor?->papel ?? 'representante',
+                    'condicao' => $condicao,
+                ]);
+            });
+
+            return response()->json([
+                'success' => true,
+                'removed_count' => $removedCount,
+                'message' => "{$removedCount} item(ns) removido(s) com sucesso.",
+                'data' => $quote->fresh(['itens.produto'])
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error("Erro ao remover itens em lote da cotação ID {$quote->id}: " . $e->getMessage(), ['exception' => $e]);
+            return response()->json([
+                'error' => 'Erro interno do servidor',
+                'code' => 'QUOTE_ITEMS_BATCH_REMOVE_ERROR',
+                'message' => 'Não foi possível remover os itens selecionados. Por favor, tente novamente.'
+            ], 500);
+        }
+    }
+
+    /**
      * Add a justification (and upload files/audio) for a discount.
      */
     public function addJustification(Request $request)

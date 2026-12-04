@@ -128,6 +128,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/cotacoes/token/{token}', [QuoteController::class, 'show']);
         Route::patch('/cotacoes/token/{token}', [QuoteController::class, 'update']);
         Route::post('/cotacoes/token/{token}/itens', [QuoteController::class, 'addItem']);
+        Route::post('/cotacoes/token/{token}/itens/excluir-lote', [QuoteController::class, 'removeItemsBatch']);
         Route::delete('/cotacoes/token/{token}/itens/{item_id}', [QuoteController::class, 'removeItem']);
         Route::post('/cotacoes/token/{token}/justificativa', [QuoteController::class, 'addJustification']);
         Route::post('/cotacoes/token/{token}/enviar', [QuoteController::class, 'submit']);
@@ -144,6 +145,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/cotacoes/{id}', [QuoteController::class, 'show']);
         Route::patch('/cotacoes/{id}', [QuoteController::class, 'update']);
         Route::post('/cotacoes/{id}/itens', [QuoteController::class, 'addItem']);
+        Route::post('/cotacoes/{id}/itens/excluir-lote', [QuoteController::class, 'removeItemsBatch']);
         Route::delete('/cotacoes/{id}/itens/{item_id}', [QuoteController::class, 'removeItem']);
         Route::post('/cotacoes/{id}/justificativa', [QuoteController::class, 'addJustification']);
         Route::post('/cotacoes/{id}/enviar', [QuoteController::class, 'submit']);
