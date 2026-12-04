@@ -361,15 +361,38 @@ class PublicPartnerRegistrationController extends Controller
             $request->ip()
         );
 
+        $destinoMascarado = $this->maskDestino($otp->canal, (string) $otp->destino);
+        $canalLabel = $otp->canal === 'email' ? 'E-MAIL' : 'WHATSAPP';
+        $fallbackUsado = !empty($envio['fallback']);
+        $msg = $fallbackUsado
+            ? "WhatsApp indisponível; código de 6 dígitos enviado por fallback via E-MAIL para {$destinoMascarado}!"
+            : "Código de 6 dígitos enviado via {$canalLabel} para {$destinoMascarado}!";
+
         return response()->json([
             'success' => true,
-            'message' => "Código de 6 dígitos enviado via " . strtoupper($otp->canal) . "!",
+            'message' => $msg,
             'data' => [
                 'canal' => $otp->canal,
+                'destino_mascarado' => $destinoMascarado,
+                'fallback' => $fallbackUsado,
                 'expira_em' => $otp->expira_em->toIso8601String(),
                 'cooldown_segundos' => 60,
             ],
         ]);
+    }
+
+    protected function maskDestino(string $canal, string $destino): string
+    {
+        if ($canal === 'email' && str_contains($destino, '@')) {
+            [$user, $domain] = explode('@', $destino, 2);
+            $prefix = mb_substr($user, 0, min(2, mb_strlen($user)));
+            return $prefix . '***@' . $domain;
+        }
+        $digits = preg_replace('/\D/', '', $destino);
+        if (strlen($digits) >= 4) {
+            return str_repeat('*', max(4, strlen($digits) - 4)) . substr($digits, -4);
+        }
+        return '***';
     }
 
     public function accept(Request $request, string $token)

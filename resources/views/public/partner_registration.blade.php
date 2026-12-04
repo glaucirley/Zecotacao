@@ -227,7 +227,7 @@
             </label>
 
             @if(!$isLoggedInStaff)
-            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:14px; padding:12px; background:#eff6ff; border-radius:10px;">
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; padding:12px; background:#eff6ff; border-radius:10px;">
                 <select id="c-otp-canal" class="pub-input" style="max-width:190px;">
                     @if($precadastro->whatsapp || $convite->destino_whatsapp)
                         <option value="whatsapp">Enviar OTP via WhatsApp</option>
@@ -235,8 +235,9 @@
                     <option value="email">Enviar OTP via E-mail</option>
                 </select>
                 <button type="button" id="btn-send-otp" class="btn btn-outline" onclick="requestOtp()" style="font-weight:700;">Solicitar Código (6 dígitos)</button>
-                <span id="otp-timer-label" style="font-size:12px; color:#1e40af;"></span>
+                <span id="otp-timer-label" style="font-size:12px; color:#1e40af; font-weight:600;"></span>
             </div>
+            <div id="otp-feedback-box" style="display:none; padding:10px 12px; border-radius:10px; font-size:13px; margin-bottom:14px;"></div>
 
             <div class="pub-grid-2" style="align-items:end;">
                 <div>
@@ -247,6 +248,7 @@
                     <button type="button" id="btn-accept-final" class="btn btn-primary" onclick="submitFinalAccept()" style="width:100%; padding:11px; font-weight:700;">Confirmar e Finalizar Cadastro</button>
                 </div>
             </div>
+            <div id="accept-feedback-box" style="display:none; padding:10px 12px; border-radius:10px; font-size:13px; margin-top:10px;"></div>
             <div style="font-size:11.5px; color:#64748b; margin-top:8px;">Ao confirmar, o navegador pode solicitar sua localização (GPS opcional) para validação antifraude.</div>
             @endif
         </div>
@@ -257,9 +259,38 @@
 @section('scripts')
 @if($estadoTela === 'ATIVO' && !$isLoggedInStaff)
 <script>
-    const PUB_BASE = "{{ url('/cadastro/' . $token) }}";
+    const PUB_BASE = "/cadastro/{{ $token }}";
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    const IS_STAGING = {{ app()->environment(['local', 'staging']) ? 'true' : 'false' }};
     let otpCooldownTimer = null;
+
+    function setFeedbackBox(boxId, message, type = 'info') {
+        const box = document.getElementById(boxId);
+        if (!box) return;
+        const palette = {
+            success: { bg: '#dcfce7', border: '#86efac', color: '#166534' },
+            error: { bg: '#fee2e2', border: '#fca5a5', color: '#991b1b' },
+            warning: { bg: '#fef3c7', border: '#fcd34d', color: '#92400e' },
+            info: { bg: '#eff6ff', border: '#bfdbfe', color: '#1e40af' }
+        }[type] || { bg: '#eff6ff', border: '#bfdbfe', color: '#1e40af' };
+        box.style.display = 'block';
+        box.style.background = palette.bg;
+        box.style.border = `1px solid ${palette.border}`;
+        box.style.color = palette.color;
+        box.innerHTML = message;
+    }
+
+    async function parseResponseSafe(res) {
+        if (res.status === 419) {
+            return { ok: false, status: 419, json: { success: false, message: 'Sua sessão desta página expirou. Recarregue a página (F5) e tente novamente.' } };
+        }
+        const text = await res.text();
+        try {
+            return { ok: res.ok, status: res.status, json: JSON.parse(text) };
+        } catch (e) {
+            return { ok: false, status: res.status, json: { success: false, message: `Resposta inesperada do servidor (HTTP ${res.status}).` } };
+        }
+    }
 
     function getClientFingerprint() {
         const raw = [
@@ -318,8 +349,10 @@
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
                 body: JSON.stringify(payload)
             });
-            const json = await res.json();
+            const { json } = await parseResponseSafe(res);
             showToast(json.message || (json.success ? 'Dados salvos!' : 'Erro ao salvar.'), json.success ? 'success' : 'error');
+        } catch (err) {
+            showToast('Erro de conexão ao salvar os dados.', 'error');
         } finally {
             btn.disabled = false;
         }
@@ -336,25 +369,29 @@
         fd.append('tipo_documento', codigo);
         fd.append('rotulo_documento', label);
 
-        const res = await fetch(`${PUB_BASE}/documentos`, {
-            method: 'POST',
-            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
-            body: fd
-        });
-        const json = await res.json();
-        if (json.success && json.data) {
-            showToast('Documento anexado com sucesso!', 'success');
-            input.value = '';
-            const list = document.getElementById('docs-uploaded-list');
-            const d = json.data;
-            list.insertAdjacentHTML('beforeend', `
-                <div data-doc-id="${d.id}" style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid #bbf7d0; background:#f0fdf4; border-radius:8px; margin-bottom:6px; font-size:12.5px;">
-                    <span>✓ <strong>${escapeHtml(d.rotulo_documento || d.tipo_documento)}</strong> — ${escapeHtml(d.nome_original)}</span>
-                    <button type="button" class="btn btn-outline" style="padding:3px 8px; font-size:11px; color:#dc2626; border-color:#fca5a5;" onclick="deleteClientDoc(${d.id})">Remover</button>
-                </div>
-            `);
-        } else {
-            showToast(json.message || 'Erro ao enviar documento.', 'error');
+        try {
+            const res = await fetch(`${PUB_BASE}/documentos`, {
+                method: 'POST',
+                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                body: fd
+            });
+            const { json } = await parseResponseSafe(res);
+            if (json.success && json.data) {
+                showToast('Documento anexado com sucesso!', 'success');
+                input.value = '';
+                const list = document.getElementById('docs-uploaded-list');
+                const d = json.data;
+                list.insertAdjacentHTML('beforeend', `
+                    <div data-doc-id="${d.id}" style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid #bbf7d0; background:#f0fdf4; border-radius:8px; margin-bottom:6px; font-size:12.5px;">
+                        <span>✓ <strong>${escapeHtml(d.rotulo_documento || d.tipo_documento)}</strong> — ${escapeHtml(d.nome_original)}</span>
+                        <button type="button" class="btn btn-outline" style="padding:3px 8px; font-size:11px; color:#dc2626; border-color:#fca5a5;" onclick="deleteClientDoc(${d.id})">Remover</button>
+                    </div>
+                `);
+            } else {
+                showToast(json.message || 'Erro ao enviar documento.', 'error');
+            }
+        } catch (err) {
+            showToast('Erro de conexão ao enviar documento.', 'error');
         }
     }
 
@@ -394,19 +431,32 @@
     async function requestOtp() {
         const canal = document.getElementById('c-otp-canal').value;
         const btn = document.getElementById('btn-send-otp');
+        const originalText = 'Solicitar Código (6 dígitos)';
         btn.disabled = true;
+        btn.innerText = 'Enviando...';
+        setFeedbackBox('otp-feedback-box', 'Enviando código de verificação...', 'info');
+
         try {
             const res = await fetch(`${PUB_BASE}/otp`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
                 body: JSON.stringify({ canal })
             });
-            const json = await res.json();
+            const { json } = await parseResponseSafe(res);
+            btn.innerText = originalText;
+
             if (json.success) {
+                let extra = IS_STAGING && json.data?.canal === 'email'
+                    ? ' <br><small>Ambiente de homologação: confira o código na caixa de testes em <strong>http://localhost:8025</strong> (Mailpit).</small>'
+                    : '';
+                setFeedbackBox('otp-feedback-box', `✓ <strong>${escapeHtml(json.message)}</strong>${extra}`, 'success');
                 showToast(json.message, 'success');
                 startCooldown(json.data?.cooldown_segundos || 60);
+                document.getElementById('c-otp-code')?.focus();
             } else {
-                showToast(json.message || 'Não foi possível enviar o OTP.', 'error');
+                const msg = json.message || 'Não foi possível enviar o OTP.';
+                setFeedbackBox('otp-feedback-box', `⚠️ ${escapeHtml(msg)}`, res.status === 429 ? 'warning' : 'error');
+                showToast(msg, res.status === 429 ? 'warning' : 'error');
                 if (json.retry_after) {
                     startCooldown(json.retry_after);
                 } else {
@@ -414,23 +464,31 @@
                 }
             }
         } catch (e) {
+            btn.innerText = originalText;
             btn.disabled = false;
-            showToast('Erro de conexão ao solicitar OTP.', 'error');
+            const errMsg = 'Erro de conexão ao solicitar OTP. Verifique sua internet e tente novamente.';
+            setFeedbackBox('otp-feedback-box', `⚠️ ${errMsg}`, 'error');
+            showToast(errMsg, 'error');
         }
     }
 
     async function submitFinalAccept() {
         if (!document.getElementById('c-aceite-termo').checked) {
-            showToast('Marque o aceite do termo antes de confirmar.', 'warning');
+            const m = 'Marque o aceite do termo antes de confirmar.';
+            setFeedbackBox('accept-feedback-box', `⚠️ ${m}`, 'warning');
+            showToast(m, 'warning');
             return;
         }
         const codigo = document.getElementById('c-otp-code').value.trim();
         if (codigo.length !== 6) {
-            showToast('Informe o código OTP de 6 dígitos.', 'warning');
+            const m = 'Informe o código OTP de 6 dígitos.';
+            setFeedbackBox('accept-feedback-box', `⚠️ ${m}`, 'warning');
+            showToast(m, 'warning');
             return;
         }
         const btn = document.getElementById('btn-accept-final');
         btn.disabled = true;
+        btn.innerText = 'Confirmando...';
 
         try {
             const gps = await captureOptionalGps();
@@ -444,15 +502,23 @@
                     ...gps
                 })
             });
-            const json = await res.json();
+            const { json } = await parseResponseSafe(res);
             if (json.success) {
+                setFeedbackBox('accept-feedback-box', `✓ ${escapeHtml(json.message)}`, 'success');
                 showToast(json.message, 'success');
                 setTimeout(() => window.location.reload(), 1200);
             } else {
-                showToast(json.message || 'Não foi possível confirmar o cadastro.', 'error');
+                const msg = json.message || 'Não foi possível confirmar o cadastro.';
+                setFeedbackBox('accept-feedback-box', `⚠️ ${escapeHtml(msg)}`, 'error');
+                showToast(msg, 'error');
             }
+        } catch (e) {
+            const errMsg = 'Erro de conexão ao confirmar cadastro.';
+            setFeedbackBox('accept-feedback-box', `⚠️ ${errMsg}`, 'error');
+            showToast(errMsg, 'error');
         } finally {
             btn.disabled = false;
+            btn.innerText = 'Confirmar e Finalizar Cadastro';
         }
     }
 </script>
