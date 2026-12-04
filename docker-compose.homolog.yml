@@ -10,6 +10,12 @@ services:
       mysql:
         condition: service_healthy
     volumes:
+      - ./app:/var/www/html/app
+      - ./routes:/var/www/html/routes
+      - ./resources:/var/www/html/resources
+      - ./database:/var/www/html/database
+      - ./config:/var/www/html/config
+      - ./public:/var/www/html/public
       - homolog_storage_private:/var/www/html/storage/app/private
     restart: unless-stopped
 
