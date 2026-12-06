@@ -12,6 +12,7 @@ use App\Models\RepresentanteCheckin;
 use App\Models\TabelaPreco;
 use App\Models\User;
 use App\Services\Precadastro\ConsultaDocumentoService;
+use App\Services\Precadastro\Credito\CreditAnalysisService;
 use App\Services\Precadastro\PartnerDocumentService;
 use App\Services\Precadastro\PartnerMessagingService;
 use Illuminate\Http\Request;
@@ -24,7 +25,8 @@ class PartnerPreRegistrationController extends Controller
     public function __construct(
         protected ConsultaDocumentoService $consultaService,
         protected PartnerDocumentService $documentService,
-        protected PartnerMessagingService $messagingService
+        protected PartnerMessagingService $messagingService,
+        protected CreditAnalysisService $creditService
     ) {
     }
 
@@ -95,6 +97,7 @@ class PartnerPreRegistrationController extends Controller
             'criador:id,nome,email,codigo_sankhya',
             'aprovador:id,nome',
             'ultimoAceite',
+            'ultimaAnaliseCredito',
         ])->withCount('documentos');
 
         $apenasFila = filter_var($request->query('apenas_fila', false), FILTER_VALIDATE_BOOLEAN);
@@ -279,6 +282,8 @@ class PartnerPreRegistrationController extends Controller
             'aceites',
             'checkinsRepresentante.usuario:id,nome',
             'convites',
+            'ultimaAnaliseCredito',
+            'analisesCredito.solicitadoPor:id,nome',
             'historico.usuario:id,nome',
         ])->findOrFail($id);
 
@@ -877,6 +882,26 @@ class PartnerPreRegistrationController extends Controller
             'success' => true,
             'message' => 'Pré-cadastro recusado.',
             'data' => $precadastro->fresh(),
+        ]);
+    }
+
+    public function executarAnaliseCredito(Request $request, int $id)
+    {
+        $user = Auth::user();
+        if (!$user || (!$user->podeAprovarCadastro() && !$user->isAdministrador() && !$user->isDiretor())) {
+            return response()->json(['success' => false, 'message' => 'Sem permissão para executar análise de crédito.'], 403);
+        }
+
+        $precadastro = ParceiroPrecadastro::findOrFail($id);
+        $analise = $this->creditService->executarAnalise($precadastro, $user->id, true);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Análise de crédito atualizada (Score {$analise->score}/{$analise->score_maximo} — Risco {$analise->faixa_risco}).",
+            'data' => [
+                'analise' => $analise->load('solicitadoPor:id,nome'),
+                'snapshot_receita' => $precadastro->fresh()->snapshot_receita,
+            ],
         ]);
     }
 

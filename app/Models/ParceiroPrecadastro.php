@@ -136,6 +136,16 @@ class ParceiroPrecadastro extends Model
         return $this->hasMany(RepresentanteCheckin::class, 'precadastro_id')->orderByDesc('id');
     }
 
+    public function analisesCredito()
+    {
+        return $this->hasMany(ParceiroAnaliseCredito::class, 'precadastro_id')->orderByDesc('id');
+    }
+
+    public function ultimaAnaliseCredito()
+    {
+        return $this->hasOne(ParceiroAnaliseCredito::class, 'precadastro_id')->latest('id');
+    }
+
     public function podeSerEditadoPeloRepresentante(): bool
     {
         return in_array($this->status, [

@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\ParceiroAceite;
 use App\Services\Precadastro\AntifraudCheckinService;
+use App\Services\Precadastro\Credito\CreditAnalysisService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Http;
@@ -20,7 +21,7 @@ class EnriquecerAceitePrecadastroJob implements ShouldQueue
     {
     }
 
-    public function handle(AntifraudCheckinService $antifraud): void
+    public function handle(AntifraudCheckinService $antifraud, CreditAnalysisService $creditService): void
     {
         $aceite = ParceiroAceite::with('precadastro')->find($this->aceiteId);
         if (!$aceite || !$aceite->precadastro) {
@@ -100,5 +101,12 @@ class EnriquecerAceitePrecadastroJob implements ShouldQueue
         $aceite->alertas_json = $resultado['alertas'];
         $aceite->enriquecido_em = now();
         $aceite->save();
+
+        // 5. Dispara análise de crédito gratuita inicial em segundo plano
+        try {
+            $creditService->executarAnalise($precadastro, null, false);
+        } catch (\Throwable $e) {
+            Log::info("Análise de crédito automática falhou para pré-cadastro #{$precadastro->id}: " . $e->getMessage());
+        }
     }
 }

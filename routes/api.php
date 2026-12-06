@@ -130,6 +130,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/precadastros/{id}/convite', [PartnerPreRegistrationController::class, 'enviarConvite']);
             Route::post('/precadastros/{id}/cancelar', [PartnerPreRegistrationController::class, 'cancelar']);
             Route::post('/precadastros/{id}/confirmacao-telefonica', [PartnerPreRegistrationController::class, 'registrarConfirmacaoTelefonica']);
+            Route::post('/precadastros/{id}/analise-credito', [PartnerPreRegistrationController::class, 'executarAnaliseCredito']);
             Route::post('/precadastros/{id}/aprovar', [PartnerPreRegistrationController::class, 'aprovar']);
             Route::post('/precadastros/{id}/devolver', [PartnerPreRegistrationController::class, 'devolver']);
             Route::post('/precadastros/{id}/recusar', [PartnerPreRegistrationController::class, 'recusar']);

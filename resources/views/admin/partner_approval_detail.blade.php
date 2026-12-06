@@ -14,6 +14,15 @@
     .risk-MEDIO { background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; }
     .risk-INFO { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
     #antifraud-map { height: 240px; border-radius: 12px; border: 1px solid #e2e8f0; margin-top: 10px; z-index: 1; }
+    .credit-meter-track { width: 100%; height: 10px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin: 8px 0; }
+    .credit-meter-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+    .credit-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; font-size: 12.5px; }
+    .credit-kv-item { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; }
+    .credit-factor { padding: 8px 10px; border-radius: 8px; margin-bottom: 6px; font-size: 12px; }
+    .cf-positivo { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
+    .cf-atencao { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+    .cf-negativo { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+    .cf-info { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
 </style>
 @endsection
 
@@ -57,6 +66,7 @@
         const p = json.data;
         const receita = p.snapshot_receita || {};
         const aceite = p.ultimo_aceite || null;
+        const credito = p.ultima_analise_credito || null;
         const repCheckin = (p.checkins_representante && p.checkins_representante[0]) || null;
         const isSelfCreated = p.criado_por_id === CURRENT_USER_ID;
         const hasHighRisk = aceite && aceite.nivel_alerta === 'ALTO';
@@ -172,6 +182,10 @@
                         ` : ''}
                     </div>
 
+                    <div class="card" style="margin-bottom:18px;" id="credit-analysis-card">
+                        ${renderCreditCardHtml(credito, receita)}
+                    </div>
+
                     <div class="card">
                         <h3 style="margin-top:0;">Parametrização Comercial (Sankhya) e Decisão</h3>
                         <div class="form-group" style="margin-bottom:10px;">
@@ -232,6 +246,158 @@
         `;
 
         renderMap(aceite, repCheckin);
+    }
+
+    function formatBrl(val) {
+        if (val === null || val === undefined || isNaN(Number(val))) return 'N/D';
+        return Number(val).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function renderCreditCardHtml(credito, receita) {
+        if (!credito) {
+            return `
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <h3 style="margin:0;">Análise de Crédito &amp; Risco</h3>
+                    <button type="button" id="btn-run-credit" class="btn btn-outline" style="font-size:12px; font-weight:700;" onclick="runCreditAnalysis()">Executar Análise de Crédito Gratuita Agora</button>
+                </div>
+                <p style="margin:10px 0 0 0; font-size:13px; color:#64748b;">Nenhuma análise de crédito registrada ainda para este pré-cadastro.</p>
+            `;
+        }
+
+        const faixaPalette = {
+            BAIXO: { bg: '#dcfce7', color: '#166534', bar: '#16a34a' },
+            MODERADO: { bg: '#fef3c7', color: '#92400e', bar: '#d97706' },
+            ALTO: { bg: '#ffedd5', color: '#9a3412', bar: '#ea580c' },
+            CRITICO: { bg: '#fee2e2', color: '#991b1b', bar: '#dc2626' }
+        }[credito.faixa_risco] || { bg: '#f1f5f9', color: '#475569', bar: '#64748b' };
+
+        const recLabels = {
+            CREDITO_PADRAO: 'Crédito Padrão',
+            LIMITE_CONSERVADOR: 'Limite Conservador',
+            SOMENTE_A_VISTA: 'Somente à Vista',
+            BLOQUEAR_REVISAR: 'Bloquear / Revisar'
+        };
+
+        const scorePct = Math.max(0, Math.min(100, Math.round(((credito.score || 0) / (credito.score_maximo || 100)) * 100)));
+        const idadeTxt = credito.idade_meses !== null && credito.idade_meses !== undefined
+            ? `${credito.idade_meses} meses (${(credito.idade_meses / 12).toFixed(1)} anos)`
+            : 'N/D';
+        const regimeTxt = [
+            credito.porte || null,
+            credito.simples_nacional === true ? 'Simples Nacional' : null,
+            credito.mei === true ? 'MEI' : null
+        ].filter(Boolean).join(' • ') || 'N/D';
+
+        const qsaNomes = Array.isArray(receita?.qsa) ? receita.qsa.filter(Boolean).slice(0, 4).join(', ') : '';
+        const grupoHtml = Array.isArray(credito.grupo_economico_json) && credito.grupo_economico_json.length > 0
+            ? `<div style="margin:10px 0; padding:8px 10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; font-size:12px;">
+                    <strong>Grupo Econômico na Base (${credito.grupo_economico_json.length}):</strong>
+                    ${credito.grupo_economico_json.map(g => `<div>• ${escapeHtml(g.razao_social)} (${escapeHtml(g.cnpj || '-')}) — ${g.ativo ? 'Ativo' : 'Inativo'}</div>`).join('')}
+               </div>`
+            : '';
+
+        const fatoresHtml = (credito.fatores_json || []).map(f => `
+            <div class="credit-factor cf-${escapeHtml(f.tipo || 'info')}">
+                <strong>${escapeHtml(f.titulo)}</strong>
+                <div>${escapeHtml(f.detalhe || '')}</div>
+            </div>
+        `).join('');
+
+        const sugestaoVal = credito.sugestao_limcred !== null && credito.sugestao_limcred !== undefined ? Number(credito.sugestao_limcred) : null;
+
+        return `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                <h3 style="margin:0;">Análise de Crédito &amp; Risco</h3>
+                <button type="button" id="btn-run-credit" class="btn btn-outline" style="font-size:12px; padding:5px 10px; font-weight:700;" onclick="runCreditAnalysis()">Reavaliar Crédito</button>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div>
+                    <span style="font-size:22px; font-weight:800; color:#0f172a;">${credito.score ?? '-'}</span>
+                    <span style="font-size:12.5px; color:#64748b;">/ ${credito.score_maximo || 100} pts</span>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <span style="padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; background:${faixaPalette.bg}; color:${faixaPalette.color};">Risco ${escapeHtml(credito.faixa_risco)}</span>
+                    <span style="padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; background:#eff6ff; color:#1e40af;">${escapeHtml(recLabels[credito.recomendacao] || credito.recomendacao)}</span>
+                </div>
+            </div>
+
+            <div class="credit-meter-track">
+                <div class="credit-meter-fill" style="width:${scorePct}%; background:${faixaPalette.bar};"></div>
+            </div>
+
+            <div class="credit-kv-grid">
+                <div class="credit-kv-item">
+                    <div style="font-size:11px; color:#64748b;">Situação Receita</div>
+                    <strong>${escapeHtml(credito.situacao_receita || 'N/D (PF/Manual)')}</strong>
+                </div>
+                <div class="credit-kv-item">
+                    <div style="font-size:11px; color:#64748b;">Tempo de Abertura</div>
+                    <strong>${escapeHtml(idadeTxt)}</strong>
+                </div>
+                <div class="credit-kv-item">
+                    <div style="font-size:11px; color:#64748b;">Capital Social</div>
+                    <strong>${formatBrl(credito.capital_social)}</strong>
+                </div>
+                <div class="credit-kv-item">
+                    <div style="font-size:11px; color:#64748b;">Porte / Regime</div>
+                    <strong>${escapeHtml(regimeTxt)}</strong>
+                </div>
+            </div>
+
+            ${credito.qtd_socios > 0 ? `<div style="font-size:12px; color:#334155; margin-bottom:8px;"><strong>Sócios (${credito.qtd_socios}):</strong> ${escapeHtml(qsaNomes || 'Consulte QSA no snapshot')}</div>` : ''}
+            ${grupoHtml}
+            ${fatoresHtml}
+
+            ${sugestaoVal !== null ? `
+            <div style="margin-top:10px; padding:10px 12px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div style="font-size:12.5px;">
+                    <strong>Sugestão Orientativa de Limite:</strong> ${formatBrl(sugestaoVal)}
+                </div>
+                <button type="button" class="btn btn-outline" style="font-size:11.5px; padding:5px 10px; font-weight:700;" onclick="applySuggestedLimit(${sugestaoVal}, '${escapeHtml(credito.recomendacao)}')">Aplicar Sugestão (${formatBrl(sugestaoVal)})</button>
+            </div>` : ''}
+
+            <div style="margin-top:8px; font-size:11px; color:#64748b;">
+                Driver: <strong>${escapeHtml(credito.driver)}</strong> (${escapeHtml(credito.provedor || '-')}) • Gerada em ${new Date(credito.created_at).toLocaleString('pt-BR')}
+            </div>
+        `;
+    }
+
+    function applySuggestedLimit(valor, recomendacao) {
+        const input = document.getElementById('ap-limcred');
+        if (input) {
+            input.value = Number(valor).toFixed(2);
+            input.focus();
+        }
+        const blq = document.getElementById('ap-bloquear');
+        if (blq && recomendacao === 'BLOQUEAR_REVISAR') {
+            blq.checked = true;
+        }
+        showToast('Sugestão de limite aplicada ao formulário comercial.', 'info');
+    }
+
+    async function runCreditAnalysis() {
+        const btn = document.getElementById('btn-run-credit');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerText = 'Analisando...';
+        }
+        try {
+            const res = await fetch(`${API_URL}/precadastros/${PRECADASTRO_ID}/analise-credito`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                body: JSON.stringify({})
+            });
+            const json = await res.json();
+            showToast(json.message || 'Análise concluída.', json.success ? 'success' : 'error');
+            if (json.success) {
+                await loadDetail();
+            }
+        } catch (e) {
+            showToast('Erro de conexão ao executar análise de crédito.', 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
     }
 
     function renderMap(aceite, repCheckin) {

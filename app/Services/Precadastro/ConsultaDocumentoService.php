@@ -211,20 +211,37 @@ class ConsultaDocumentoService
         ];
     }
 
-    protected function consultarCnpjReceita(string $cnpj): ?array
+    public function consultarCnpjReceita(string $cnpj, bool $forceRefresh = false): ?array
     {
-        return Cache::remember("receita_cnpj_{$cnpj}", now()->addHours(24), function () use ($cnpj) {
+        $cnpj = self::limparDocumento($cnpj);
+        $cacheKey = "receita_cnpj_v2_{$cnpj}";
+        if ($forceRefresh) {
+            Cache::forget($cacheKey);
+        }
+
+        return Cache::remember($cacheKey, now()->addHours(24), function () use ($cnpj) {
             // Provedor 1: BrasilAPI
             try {
                 $resp = Http::timeout(4)->acceptJson()->get("https://brasilapi.com.br/api/cnpj/v1/{$cnpj}");
                 if ($resp->successful()) {
                     $d = $resp->json();
                     if (!empty($d['razao_social'])) {
+                        $dataAbertura = null;
+                        if (!empty($d['data_inicio_atividade']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $d['data_inicio_atividade'])) {
+                            $dataAbertura = (string) $d['data_inicio_atividade'];
+                        }
                         return [
                             'provedor' => 'BrasilAPI',
                             'razao_social' => $d['razao_social'] ?? '',
                             'nome_fantasia' => $d['nome_fantasia'] ?: ($d['razao_social'] ?? ''),
                             'situacao_cadastral' => $d['descricao_situacao_cadastral'] ?? '',
+                            'motivo_situacao_cadastral' => $d['descricao_motivo_situacao_cadastral'] ?? '',
+                            'data_inicio_atividade' => $dataAbertura,
+                            'capital_social' => self::normalizarValorMonetario($d['capital_social'] ?? null),
+                            'porte' => $d['porte'] ?? ($d['descricao_porte'] ?? ''),
+                            'natureza_juridica' => $d['natureza_juridica'] ?? '',
+                            'opcao_pelo_simples' => isset($d['opcao_pelo_simples']) ? (bool) $d['opcao_pelo_simples'] : null,
+                            'opcao_pelo_mei' => isset($d['opcao_pelo_mei']) ? (bool) $d['opcao_pelo_mei'] : null,
                             'cnae_principal' => $d['cnae_fiscal_descricao'] ?? '',
                             'cep' => self::limparDocumento($d['cep'] ?? ''),
                             'logradouro' => trim(($d['descricao_tipo_de_logradouro'] ?? '') . ' ' . ($d['logradouro'] ?? '')),
@@ -237,6 +254,10 @@ class ConsultaDocumentoService
                             'telefone' => $d['ddd_telefone_1'] ?? '',
                             'email' => $d['email'] ?? '',
                             'qsa' => array_map(static fn ($s) => $s['nome_socio'] ?? '', $d['qsa'] ?? []),
+                            'qsa_detalhado' => array_values(array_map(static fn ($s) => [
+                                'nome' => $s['nome_socio'] ?? '',
+                                'qualificacao' => $s['qualificacao_socio'] ?? '',
+                            ], $d['qsa'] ?? [])),
                         ];
                     }
                 }
@@ -250,11 +271,24 @@ class ConsultaDocumentoService
                 if ($resp->successful()) {
                     $d = $resp->json();
                     if (($d['status'] ?? '') === 'OK' && !empty($d['nome'])) {
+                        $dataAbertura = null;
+                        if (!empty($d['abertura'])) {
+                            try {
+                                $dataAbertura = \Carbon\Carbon::createFromFormat('d/m/Y', (string) $d['abertura'])->format('Y-m-d');
+                            } catch (\Throwable $t) {}
+                        }
                         return [
                             'provedor' => 'ReceitaWS',
                             'razao_social' => $d['nome'] ?? '',
                             'nome_fantasia' => ($d['fantasia'] ?? '') ?: ($d['nome'] ?? ''),
                             'situacao_cadastral' => $d['situacao'] ?? '',
+                            'motivo_situacao_cadastral' => $d['motivo_situacao'] ?? '',
+                            'data_inicio_atividade' => $dataAbertura,
+                            'capital_social' => self::normalizarValorMonetario($d['capital_social'] ?? null),
+                            'porte' => $d['porte'] ?? '',
+                            'natureza_juridica' => $d['natureza_juridica'] ?? '',
+                            'opcao_pelo_simples' => isset($d['simples']['optante']) ? (bool) $d['simples']['optante'] : null,
+                            'opcao_pelo_mei' => isset($d['simei']['optante']) ? (bool) $d['simei']['optante'] : null,
                             'cnae_principal' => $d['atividade_principal'][0]['text'] ?? '',
                             'cep' => self::limparDocumento($d['cep'] ?? ''),
                             'logradouro' => $d['logradouro'] ?? '',
@@ -267,6 +301,10 @@ class ConsultaDocumentoService
                             'telefone' => $d['telefone'] ?? '',
                             'email' => $d['email'] ?? '',
                             'qsa' => array_map(static fn ($s) => $s['nome'] ?? '', $d['qsa'] ?? []),
+                            'qsa_detalhado' => array_values(array_map(static fn ($s) => [
+                                'nome' => $s['nome'] ?? '',
+                                'qualificacao' => $s['qual'] ?? '',
+                            ], $d['qsa'] ?? [])),
                         ];
                     }
                 }
@@ -276,6 +314,23 @@ class ConsultaDocumentoService
 
             return null;
         });
+    }
+
+    public static function normalizarValorMonetario(mixed $val): ?float
+    {
+        if ($val === null || $val === '') {
+            return null;
+        }
+        if (is_int($val) || is_float($val)) {
+            return round((float) $val, 2);
+        }
+        $str = trim((string) $val);
+        if (str_contains($str, ',')) {
+            $str = str_replace('.', '', $str);
+            $str = str_replace(',', '.', $str);
+        }
+        $num = preg_replace('/[^0-9.\-]/', '', $str);
+        return is_numeric($num) ? round((float) $num, 2) : null;
     }
 
     public function consultarCep(string $cepRaw): array

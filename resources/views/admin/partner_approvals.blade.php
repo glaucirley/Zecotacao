@@ -71,6 +71,20 @@
         return `<span style="display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; ${st}">${escapeHtml(nivel || 'PENDENTE')}</span>`;
     }
 
+    function creditBadge(analise) {
+        if (!analise || analise.score === null || analise.score === undefined) {
+            return `<div style="margin-top:4px;"><span style="font-size:11px; color:#64748b;">Crédito: pendente</span></div>`;
+        }
+        const map = {
+            BAIXO: 'background:#dcfce7; color:#166534;',
+            MODERADO: 'background:#fef3c7; color:#92400e;',
+            ALTO: 'background:#ffedd5; color:#9a3412;',
+            CRITICO: 'background:#fee2e2; color:#991b1b;'
+        };
+        const st = map[analise.faixa_risco] || 'background:#f1f5f9; color:#475569;';
+        return `<div style="margin-top:4px;"><span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:700; ${st}">Crédito ${analise.score}/${analise.score_maximo || 100} • ${escapeHtml(analise.faixa_risco)}</span></div>`;
+    }
+
     async function loadFila() {
         const params = new URLSearchParams({ apenas_fila: '1' });
         const q = document.getElementById('ap-q').value.trim();
@@ -115,7 +129,10 @@
                             <div style="font-size:12px; color:#64748b;">${escapeHtml(item.cpf_cnpj)}</div>
                         </td>
                         <td>${escapeHtml(item.criador?.nome || '-')}</td>
-                        <td>${riskBadge(risco)}</td>
+                        <td>
+                            ${riskBadge(risco)}
+                            ${creditBadge(item.ultima_analise_credito)}
+                        </td>
                         <td>
                             <strong>${escapeHtml(item.status)}</strong>
                             ${slaHtml}
