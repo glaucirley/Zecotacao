@@ -1,5 +1,7 @@
 @extends('layouts.public')
 
+@section('page_title', 'Zé Cotação — Confirmação de Cadastro')
+
 @section('head_meta')
 <meta name="robots" content="noindex,nofollow">
 @endsection
