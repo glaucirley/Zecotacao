@@ -116,6 +116,7 @@
         ).join('');
 
         root.innerHTML = `
+            ${p.status === 'NAO_RECONHECIDO' ? `<div class="card" style="background:#fef2f2; border:2px solid #dc2626; color:#991b1b; margin-bottom:16px;"><strong>ALERTA DE SEGURANÇA — CADASTRO NÃO RECONHECIDO:</strong> o destinatário clicou em "Não reconheço este cadastro". Link bloqueado.${p.motivo_devolucao_recusa ? `<div style="margin-top:4px; font-size:12.5px;">Detalhe: ${escapeHtml(p.motivo_devolucao_recusa)}</div>` : ''}</div>` : ''}
             ${isSelfCreated ? `<div class="card" style="background:#fef2f2; border:1px solid #fca5a5; color:#991b1b; margin-bottom:16px;"><strong>Bloqueio de Autoaprovação:</strong> você criou este pré-cadastro e não pode aprovar, devolver ou recusar.</div>` : ''}
 
             <div class="det-grid">
@@ -156,7 +157,12 @@
                         <h3 style="margin-top:0;">Check-in &amp; Antifraude (Nível: ${escapeHtml(aceite?.nivel_alerta || 'PENDENTE')})</h3>
                         ${aceite ? `
                             <div style="font-size:12.5px; color:#334155; margin-bottom:10px;">
-                                <div><strong>Termo:</strong> ${escapeHtml(aceite.termo_versao)} em ${new Date(aceite.aceito_em).toLocaleString('pt-BR')}</div>
+                                <div>
+                                    <strong>Termo:</strong> ${escapeHtml(aceite.termo_versao)} em ${new Date(aceite.aceito_em).toLocaleString('pt-BR')}
+                                    ${aceite.termo ? ` <button type="button" class="btn btn-outline" style="padding:2px 8px; font-size:11px; margin-left:6px;" onclick="openAcceptedTermModal()">Ver Texto Exato Aceito</button>` : ''}
+                                </div>
+                                ${aceite.confirmante_nome ? `<div><strong>Confirmado por:</strong> ${escapeHtml(aceite.confirmante_nome)} (CPF: ${escapeHtml(aceite.confirmante_cpf || '-')})</div>` : ''}
+                                ${aceite.termo_texto_hash ? `<div style="font-size:11px; color:#64748b; word-break:break-all;"><strong>Hash SHA-256:</strong> ${escapeHtml(aceite.termo_texto_hash)}</div>` : ''}
                                 <div><strong>IP Cliente:</strong> ${escapeHtml(aceite.ip || '-')} (${escapeHtml(aceite.ip_cidade || '-')}/${escapeHtml(aceite.ip_uf || '-')}, ISP: ${escapeHtml(aceite.isp || '-')})</div>
                                 <div><strong>Fingerprint Cliente:</strong> ${escapeHtml(aceite.fingerprint || '-')}</div>
                                 <div><strong>Distância GPS × Endereço:</strong> ${aceite.distancia_km !== null ? aceite.distancia_km + ' km' : 'N/D'}</div>
@@ -245,7 +251,32 @@
             </div>
         `;
 
+        window._acceptedTermSnapshot = aceite?.termo || null;
         renderMap(aceite, repCheckin);
+    }
+
+    function openAcceptedTermModal() {
+        const t = window._acceptedTermSnapshot;
+        if (!t) return;
+        let overlay = document.getElementById('accepted-term-overlay');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.id = 'accepted-term-overlay';
+            overlay.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:99999; display:flex; align-items:center; justify-content:center; padding:16px;';
+            overlay.onclick = () => overlay.remove();
+            document.body.appendChild(overlay);
+        }
+        overlay.innerHTML = `
+            <div onclick="event.stopPropagation()" style="background:#fff; border-radius:14px; max-width:680px; width:100%; max-height:88vh; overflow-y:auto; padding:22px; box-shadow:0 20px 35px rgba(0,0,0,0.25);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                    <h3 style="margin:0; font-size:16px;">${escapeHtml(t.titulo)} (${escapeHtml(t.versao)})</h3>
+                    <button type="button" onclick="document.getElementById('accepted-term-overlay').remove()" style="background:none; border:none; font-size:22px; cursor:pointer;">&times;</button>
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px; font-size:13px; white-space:pre-line; line-height:1.5; margin-bottom:10px;">${escapeHtml(t.conteudo)}</div>
+                <div style="font-size:12.5px; font-weight:700; margin-bottom:6px;">☑ ${escapeHtml(t.texto_checkbox)}</div>
+                <div style="font-size:11px; color:#64748b; word-break:break-all;">Hash SHA-256 imutável: ${escapeHtml(t.hash_sha256)}</div>
+            </div>
+        `;
     }
 
     function formatBrl(val) {

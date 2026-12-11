@@ -171,6 +171,12 @@
         </svg>
         Integração Sankhya ERP
     </button>
+    <button type="button" class="param-nav-tab" id="tab-btn-precadastro" onclick="switchParamTab('precadastro')">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
+        </svg>
+        Cadastro de Parceiros &amp; Termo
+    </button>
 </div>
 
 <!-- Loading Spinner -->
@@ -635,6 +641,142 @@
 
 </div>
 
+<!-- ========================================== -->
+<!-- ABA 5: CADASTRO DE PARCEIROS & TERMO       -->
+<!-- ========================================== -->
+<div id="tab-content-precadastro" class="tab-content-panel" style="display: none;">
+
+    <!-- Bloco 1: Termo de Aceite Versionado -->
+    <div class="param-card">
+        <div class="param-header">
+            <div>
+                <h4 class="param-title">
+                    Termo de Aceite e Confirmação de Cadastro (Versionamento Imutável)
+                    <span id="term-active-badge" class="param-key-badge" style="background:#dcfce7; color:#166534; border-color:#86efac;">Carregando...</span>
+                </h4>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline" style="font-size:12px; padding:6px 12px; font-weight:700;" onclick="prepareNewTermVersion('minor')">+ Ajuste Mínimo (<span id="lbl-sug-minor">v1.1</span>)</button>
+                <button type="button" class="btn btn-outline" style="font-size:12px; padding:6px 12px; font-weight:700;" onclick="prepareNewTermVersion('major')">+ Nova Versão Total (<span id="lbl-sug-major">v2.0</span>)</button>
+            </div>
+        </div>
+        <div class="param-description">
+            Qualquer alteração (mínima ou total) publica uma <strong>nova versão imutável</strong>. Aceites antigos continuam permanentemente vinculados ao texto exato da versão que o cliente assinou.
+        </div>
+
+        <div id="term-current-summary" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; margin-bottom:16px; font-size:12.5px; color:#334155;">
+            Carregando versão vigente...
+        </div>
+
+        <div style="display:grid; grid-template-columns:1.1fr 0.9fr; gap:18px; align-items:start;">
+            <form id="term-publish-form" onsubmit="publishNewTermVersion(event)" style="border:1px solid #e2e8f0; border-radius:12px; padding:16px; background:#ffffff;">
+                <h5 style="margin:0 0 12px 0; font-size:14px; color:#0f172a;">Publicar Nova Versão do Termo</h5>
+                <div style="display:grid; grid-template-columns:140px 1fr; gap:10px; margin-bottom:10px;">
+                    <div>
+                        <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Versão *</label>
+                        <input type="text" id="term-new-versao" class="form-control" required placeholder="v1.1">
+                    </div>
+                    <div>
+                        <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Título do Termo *</label>
+                        <input type="text" id="term-new-titulo" class="form-control" required oninput="updateTermLivePreview()">
+                    </div>
+                </div>
+                <div style="margin-bottom:10px;">
+                    <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Conteúdo Completo (Cláusulas) *</label>
+                    <textarea id="term-new-conteudo" class="form-control" rows="10" required oninput="updateTermLivePreview()" style="font-size:12.5px; line-height:1.45;"></textarea>
+                </div>
+                <div style="margin-bottom:10px;">
+                    <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Texto da Caixa de Seleção (Checkbox) *</label>
+                    <input type="text" id="term-new-checkbox" class="form-control" required oninput="updateTermLivePreview()">
+                </div>
+                <div style="margin-bottom:14px;">
+                    <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Motivo da Alteração (Auditoria) *</label>
+                    <input type="text" id="term-new-motivo" class="form-control" required placeholder="Ex.: Ajuste de cláusula 4 solicitado pelo jurídico">
+                </div>
+                <button type="submit" id="btn-publish-term" class="btn btn-primary" style="font-weight:700;">Publicar como Versão Vigente</button>
+            </form>
+
+            <!-- Pré-visualização ao vivo -->
+            <div style="border:1px solid #cbd5e1; border-radius:12px; padding:16px; background:#f8fafc;">
+                <div style="font-size:11px; font-weight:700; text-transform:uppercase; color:#64748b; margin-bottom:8px;">Pré-visualização na Tela do Cliente</div>
+                <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:14px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                        <strong id="prev-term-titulo" style="font-size:13.5px; color:#0f172a;"></strong>
+                        <span id="prev-term-versao" style="font-size:11px; background:#f1f5f9; padding:2px 8px; border-radius:999px; font-weight:700;"></span>
+                    </div>
+                    <div id="prev-term-conteudo" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px; font-size:12px; white-space:pre-line; max-height:220px; overflow-y:auto; margin-bottom:10px; color:#1e293b;"></div>
+                    <div style="font-size:12px; font-weight:700; color:#0f172a; margin-bottom:8px;">☐ <span id="prev-term-checkbox"></span></div>
+                    <div style="font-size:11.5px; color:#64748b; margin-bottom:10px;">Nome de quem confirma: ______________________ · CPF: ______________</div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <span style="background:#2563eb; color:#fff; font-size:10.5px; font-weight:700; padding:5px 8px; border-radius:6px;">CONFIRMO E ACEITO</span>
+                        <span style="background:#fff; border:1px solid #cbd5e1; font-size:10.5px; font-weight:700; padding:5px 8px; border-radius:6px;">CORRIGIR DADOS</span>
+                        <span style="background:#fff; border:1px solid #fca5a5; color:#dc2626; font-size:10.5px; font-weight:700; padding:5px 8px; border-radius:6px;">NÃO RECONHEÇO</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div style="margin-top:18px;">
+            <h5 style="margin:0 0 8px 0; font-size:13.5px; color:#0f172a;">Histórico de Versões Publicadas</h5>
+            <div class="table-responsive">
+                <table class="table-premium" style="font-size:12.5px;">
+                    <thead>
+                        <tr>
+                            <th>Versão</th>
+                            <th>Status</th>
+                            <th>Aceites</th>
+                            <th>Motivo / Autor</th>
+                            <th>Hash SHA-256</th>
+                            <th style="text-align:center;">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody id="term-history-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bloco 2: Configurações Gerais & Documentos Obrigatórios -->
+    <div class="param-card">
+        <div class="param-header">
+            <div>
+                <h4 class="param-title">Configurações do Módulo &amp; Documentos por Tipo de Pessoa</h4>
+            </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; margin-bottom:16px;">
+            <div>
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Módulo de Cadastro de Parceiros</label>
+                <select id="pc-cfg-modulo-ativo" class="form-control">
+                    <option value="1">Ativo</option>
+                    <option value="0">Desativado</option>
+                </select>
+            </div>
+            <div>
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Bloquear Cotação sem CODPARC (Manual e N8N)</label>
+                <select id="pc-cfg-bloquear-cot" class="form-control">
+                    <option value="0">Não bloquear (Desligado)</option>
+                    <option value="1">Sim — Bloquear cotação sem CODPARC válido</option>
+                </select>
+            </div>
+            <div>
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Webhook N8N WhatsApp (Convite e OTP)</label>
+                <input type="text" id="pc-cfg-webhook-url" class="form-control" placeholder="https://n8n.seudominio.com/webhook/precadastro">
+            </div>
+            <div>
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Token Bearer Webhook N8N (Opcional)</label>
+                <input type="text" id="pc-cfg-webhook-token" class="form-control" placeholder="Token de autenticação">
+            </div>
+        </div>
+
+        <h5 style="margin:0 0 10px 0; font-size:13.5px; color:#0f172a;">Documentos Aceitos e Obrigatórios (adicione ou edite opções sem mexer em código)</h5>
+        <div id="pc-docs-editor-root" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; margin-bottom:16px;"></div>
+
+        <button type="button" id="btn-save-pc-cfg" class="btn btn-primary" onclick="savePrecadastroSettings()" style="font-weight:700;">Salvar Configurações &amp; Documentos</button>
+    </div>
+
+</div>
+
 <!-- Container for any custom/dynamic unknown parameters -->
 <div id="tab-content-outros" class="tab-content-panel" style="display: none;">
     <div id="dynamic-other-params"></div>
@@ -645,6 +787,7 @@
 <script>
     document.addEventListener("DOMContentLoaded", () => {
         loadParameters();
+        loadPrecadastroTermsAndSettings();
     });
 
     // Switch between the 4 thematic sections
@@ -1039,6 +1182,211 @@
             btn.innerHTML = originalHtml;
             btn.disabled = false;
         });
+    }
+
+    let termVersionsCache = [];
+    let termSuggestions = { minor: 'v1.1', major: 'v2.0' };
+    let docsConfigEditorState = { PJ: [], PF: [], PRODUTOR_RURAL: [] };
+
+    async function loadPrecadastroTermsAndSettings() {
+        try {
+            const res = await fetch("{{ url('/api/v1/precadastros/termos') }}");
+            const json = await res.json();
+            if (!json.success) return;
+            const d = json.data;
+            termVersionsCache = d.termos || [];
+            termSuggestions = {
+                minor: d.sugestao_minor || 'v1.1',
+                major: d.sugestao_major || 'v2.0'
+            };
+            document.getElementById('lbl-sug-minor').innerText = termSuggestions.minor;
+            document.getElementById('lbl-sug-major').innerText = termSuggestions.major;
+
+            const v = d.vigente;
+            if (v) {
+                document.getElementById('term-active-badge').innerText = `Vigente: ${v.versao}`;
+                document.getElementById('term-current-summary').innerHTML = `
+                    <strong>Versão Vigente:</strong> ${escapeHtml(v.versao)} — <strong>${escapeHtml(v.titulo)}</strong><br>
+                    <span>Publicada em ${v.publicado_em ? new Date(v.publicado_em).toLocaleString('pt-BR') : '-'} • Aceites vinculados: <strong>${v.aceites_count || 0}</strong></span><br>
+                    <small style="color:#64748b; word-break:break-all;">Hash SHA-256: ${escapeHtml(v.hash_sha256)}</small>
+                `;
+                prepareNewTermVersion('minor', v);
+            }
+
+            renderTermHistoryTable();
+
+            const cfg = d.configuracoes || {};
+            document.getElementById('pc-cfg-modulo-ativo').value = cfg.modulo_ativo ? '1' : '0';
+            document.getElementById('pc-cfg-bloquear-cot').value = cfg.bloquear_cotacao_sem_codparc ? '1' : '0';
+            document.getElementById('pc-cfg-webhook-url').value = cfg.webhook_whatsapp_url || '';
+            document.getElementById('pc-cfg-webhook-token').value = cfg.webhook_whatsapp_token || '';
+            docsConfigEditorState = cfg.docs_config || { PJ: [], PF: [], PRODUTOR_RURAL: [] };
+            renderDocsConfigEditor();
+        } catch (e) {}
+    }
+
+    function escapeHtmlParam(s) {
+        return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function prepareNewTermVersion(mode, baseObj = null) {
+        const base = baseObj || termVersionsCache.find(t => t.ativo) || termVersionsCache[0];
+        document.getElementById('term-new-versao').value = mode === 'major' ? termSuggestions.major : termSuggestions.minor;
+        if (base) {
+            document.getElementById('term-new-titulo').value = base.titulo || '';
+            document.getElementById('term-new-conteudo').value = mode === 'major' ? '' : (base.conteudo || '');
+            document.getElementById('term-new-checkbox').value = base.texto_checkbox || 'Li e estou de acordo com as declarações acima.';
+        }
+        document.getElementById('term-new-motivo').value = '';
+        updateTermLivePreview();
+    }
+
+    function useTermAsBase(id) {
+        const found = termVersionsCache.find(t => t.id === id);
+        if (!found) return;
+        document.getElementById('term-new-versao').value = termSuggestions.minor;
+        document.getElementById('term-new-titulo').value = found.titulo || '';
+        document.getElementById('term-new-conteudo').value = found.conteudo || '';
+        document.getElementById('term-new-checkbox').value = found.texto_checkbox || '';
+        document.getElementById('term-new-motivo').value = `Baseado na versão ${found.versao}`;
+        updateTermLivePreview();
+        showToast(`Texto da versão ${found.versao} carregado no editor.`, 'info');
+    }
+
+    function updateTermLivePreview() {
+        document.getElementById('prev-term-versao').innerText = document.getElementById('term-new-versao').value || 'v?';
+        document.getElementById('prev-term-titulo').innerText = document.getElementById('term-new-titulo').value || '';
+        document.getElementById('prev-term-conteudo').innerText = document.getElementById('term-new-conteudo').value || '';
+        document.getElementById('prev-term-checkbox').innerText = document.getElementById('term-new-checkbox').value || '';
+    }
+
+    function renderTermHistoryTable() {
+        const tbody = document.getElementById('term-history-tbody');
+        if (!tbody) return;
+        tbody.innerHTML = termVersionsCache.map(t => `
+            <tr>
+                <td><strong>${escapeHtmlParam(t.versao)}</strong></td>
+                <td>${t.ativo ? '<span style="background:#dcfce7; color:#166534; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">VIGENTE</span>' : '<span style="background:#f1f5f9; color:#64748b; padding:2px 8px; border-radius:999px; font-size:11px;">Arquivada</span>'}</td>
+                <td><strong>${t.aceites_count || 0}</strong></td>
+                <td>
+                    <div>${escapeHtmlParam(t.motivo_alteracao || '-')}</div>
+                    <small style="color:#64748b;">${escapeHtmlParam(t.criador?.nome || 'Sistema')} • ${t.publicado_em ? new Date(t.publicado_em).toLocaleString('pt-BR') : '-'}</small>
+                </td>
+                <td><small style="font-family:monospace;">${escapeHtmlParam((t.hash_sha256 || '').slice(0, 14))}...</small></td>
+                <td style="text-align:center; white-space:nowrap;">
+                    <button type="button" class="btn btn-outline" style="padding:4px 8px; font-size:11px;" onclick="useTermAsBase(${t.id})">Usar como base</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    async function publishNewTermVersion(e) {
+        e.preventDefault();
+        const btn = document.getElementById('btn-publish-term');
+        btn.disabled = true;
+        try {
+            const payload = {
+                versao: document.getElementById('term-new-versao').value.trim(),
+                titulo: document.getElementById('term-new-titulo').value.trim(),
+                conteudo: document.getElementById('term-new-conteudo').value.trim(),
+                texto_checkbox: document.getElementById('term-new-checkbox').value.trim(),
+                motivo_alteracao: document.getElementById('term-new-motivo').value.trim(),
+            };
+            const res = await fetch("{{ url('/api/v1/precadastros/termos') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            showToast(json.message || 'Versão publicada.', json.success ? 'success' : 'error');
+            if (json.success) {
+                await loadPrecadastroTermsAndSettings();
+            }
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    function renderDocsConfigEditor() {
+        const root = document.getElementById('pc-docs-editor-root');
+        if (!root) return;
+        const labels = { PJ: 'Pessoa Jurídica (PJ)', PF: 'Pessoa Física (PF)', PRODUTOR_RURAL: 'Produtor Rural' };
+        root.innerHTML = ['PJ', 'PF', 'PRODUTOR_RURAL'].map(tipo => {
+            const list = docsConfigEditorState[tipo] || [];
+            return `
+                <div style="border:1px solid #e2e8f0; border-radius:10px; padding:10px; background:#f8fafc;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                        <strong style="font-size:12.5px;">${labels[tipo]}</strong>
+                        <button type="button" class="btn btn-outline" style="padding:2px 8px; font-size:11px;" onclick="addDocOption('${tipo}')">+ Opção</button>
+                    </div>
+                    ${list.map((doc, idx) => `
+                        <div style="background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:6px; margin-bottom:6px; font-size:11.5px;">
+                            <input type="text" class="form-control" value="${escapeHtmlParam(doc.label)}" onchange="docsConfigEditorState['${tipo}'][${idx}].label = this.value" placeholder="Nome do documento" style="font-size:12px; padding:4px 6px; margin-bottom:4px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <label style="display:flex; align-items:center; gap:4px; cursor:pointer;">
+                                    <input type="checkbox" ${doc.obrigatorio ? 'checked' : ''} onchange="docsConfigEditorState['${tipo}'][${idx}].obrigatorio = this.checked"> Obrigatório
+                                </label>
+                                <button type="button" style="background:none; border:none; color:#dc2626; cursor:pointer; font-size:11px;" onclick="removeDocOption('${tipo}', ${idx})">Remover</button>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }).join('');
+    }
+
+    function addDocOption(tipo) {
+        const n = (docsConfigEditorState[tipo] || []).length + 1;
+        docsConfigEditorState[tipo].push({
+            codigo: `doc_extra_${n}_${Date.now().toString().slice(-4)}`,
+            label: 'Novo Documento',
+            obrigatorio: false
+        });
+        renderDocsConfigEditor();
+    }
+
+    function removeDocOption(tipo, idx) {
+        if ((docsConfigEditorState[tipo] || []).length <= 1) {
+            showToast('Mantenha pelo menos 1 opção de documento.', 'warning');
+            return;
+        }
+        docsConfigEditorState[tipo].splice(idx, 1);
+        renderDocsConfigEditor();
+    }
+
+    async function savePrecadastroSettings() {
+        const btn = document.getElementById('btn-save-pc-cfg');
+        btn.disabled = true;
+        try {
+            const payload = {
+                modulo_ativo: document.getElementById('pc-cfg-modulo-ativo').value === '1',
+                bloquear_cotacao_sem_codparc: document.getElementById('pc-cfg-bloquear-cot').value === '1',
+                webhook_whatsapp_url: document.getElementById('pc-cfg-webhook-url').value.trim(),
+                webhook_whatsapp_token: document.getElementById('pc-cfg-webhook-token').value.trim(),
+                docs_config: docsConfigEditorState,
+            };
+            const res = await fetch("{{ url('/api/v1/precadastros/configuracoes') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            showToast(json.message || 'Configurações salvas.', json.success ? 'success' : 'error');
+            if (json.success && json.data?.docs_config) {
+                docsConfigEditorState = json.data.docs_config;
+                renderDocsConfigEditor();
+            }
+        } finally {
+            btn.disabled = false;
+        }
     }
 </script>
 @endsection

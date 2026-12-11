@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ChatLogController;
 use App\Http\Controllers\Api\QuoteDeliveryController;
 use App\Http\Controllers\Api\PartnerPreRegistrationController;
+use App\Http\Controllers\Api\PartnerTermController;
 
 Route::prefix('v1')->group(function () {
     // 1. Webhook N8N API Route
@@ -117,6 +118,9 @@ Route::prefix('v1')->group(function () {
             Route::patch('/cliente-contatos/{id}/inativar', [QuoteDeliveryController::class, 'inactivateContact']);
 
             // 14. Partner Pre-Registrations & Approval Workflow
+            Route::get('/precadastros/termos', [PartnerTermController::class, 'index']);
+            Route::post('/precadastros/termos', [PartnerTermController::class, 'store']);
+            Route::post('/precadastros/configuracoes', [PartnerTermController::class, 'updateSettings']);
             Route::get('/parceiros/consulta-documento/{doc}', [PartnerPreRegistrationController::class, 'consultaDocumento']);
             Route::get('/parceiros/consulta-cep/{cep}', [PartnerPreRegistrationController::class, 'consultaCep']);
             Route::get('/precadastros/meta', [PartnerPreRegistrationController::class, 'meta']);

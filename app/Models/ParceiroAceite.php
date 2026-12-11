@@ -11,8 +11,11 @@ class ParceiroAceite extends Model
     protected $fillable = [
         'precadastro_id',
         'convite_id',
+        'termo_id',
         'termo_versao',
         'termo_texto_hash',
+        'confirmante_nome',
+        'confirmante_cpf',
         'ip',
         'isp',
         'ip_cidade',
@@ -51,5 +54,10 @@ class ParceiroAceite extends Model
     public function convite()
     {
         return $this->belongsTo(ParceiroConvite::class, 'convite_id');
+    }
+
+    public function termo()
+    {
+        return $this->belongsTo(ParceiroTermo::class, 'termo_id');
     }
 }

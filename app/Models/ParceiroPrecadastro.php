@@ -14,6 +14,7 @@ class ParceiroPrecadastro extends Model
     public const STATUS_RECUSADO = 'RECUSADO';
     public const STATUS_CANCELADO = 'CANCELADO';
     public const STATUS_EXPIRADO = 'EXPIRADO';
+    public const STATUS_NAO_RECONHECIDO = 'NAO_RECONHECIDO';
 
     public const TIPO_PJ = 'PJ';
     public const TIPO_PF = 'PF';

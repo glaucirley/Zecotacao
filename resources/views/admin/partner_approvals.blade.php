@@ -10,6 +10,7 @@
             <option value="CLIENTE_CONFIRMOU" selected>Aguardando Aprovação (Confirmados)</option>
             <option value="">Todos na Fila</option>
             <option value="PENDENTE_CLIENTE">Devolvidos p/ Ajuste</option>
+            <option value="NAO_RECONHECIDO">Não Reconhecido (Alerta)</option>
             <option value="APROVADO">Aprovados</option>
             <option value="RECUSADO">Recusados</option>
         </select>
@@ -134,7 +135,7 @@
                             ${creditBadge(item.ultima_analise_credito)}
                         </td>
                         <td>
-                            <strong>${escapeHtml(item.status)}</strong>
+                            <strong style="${item.status === 'NAO_RECONHECIDO' ? 'color:#dc2626;' : ''}">${escapeHtml(item.status)}</strong>
                             ${slaHtml}
                         </td>
                         <td style="text-align:center;">

@@ -19,6 +19,8 @@ Route::post('/cadastro/{token}/documentos', [PublicPartnerRegistrationController
 Route::delete('/cadastro/{token}/documentos/{docId}', [PublicPartnerRegistrationController::class, 'deleteDocument'])->name('public.partner.registration.delete_doc');
 Route::post('/cadastro/{token}/otp', [PublicPartnerRegistrationController::class, 'sendOtp'])->name('public.partner.registration.otp');
 Route::post('/cadastro/{token}/aceite', [PublicPartnerRegistrationController::class, 'accept'])->name('public.partner.registration.accept');
+Route::post('/cadastro/{token}/solicitar-correcao', [PublicPartnerRegistrationController::class, 'requestCorrection'])->name('public.partner.registration.correction');
+Route::post('/cadastro/{token}/nao-reconheco', [PublicPartnerRegistrationController::class, 'unrecognized'])->name('public.partner.registration.unrecognized');
 
 // 1. Root & Auth Routes
 Route::redirect('/', '/login');

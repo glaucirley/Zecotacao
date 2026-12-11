@@ -124,6 +124,7 @@ class PartnerPreRegistrationController extends Controller
                 ParceiroPrecadastro::STATUS_PENDENTE_CLIENTE,
                 ParceiroPrecadastro::STATUS_APROVADO,
                 ParceiroPrecadastro::STATUS_RECUSADO,
+                ParceiroPrecadastro::STATUS_NAO_RECONHECIDO,
             ]);
         }
 
@@ -278,8 +279,8 @@ class PartnerPreRegistrationController extends Controller
             'aprovador:id,nome,email',
             'confirmacaoTelefonicaPor:id,nome',
             'documentos',
-            'ultimoAceite',
-            'aceites',
+            'ultimoAceite.termo',
+            'aceites.termo',
             'checkinsRepresentante.usuario:id,nome',
             'convites',
             'ultimaAnaliseCredito',

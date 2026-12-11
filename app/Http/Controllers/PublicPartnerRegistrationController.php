@@ -10,6 +10,7 @@ use App\Models\ParceiroConvite;
 use App\Models\ParceiroDocumento;
 use App\Models\ParceiroOtp;
 use App\Models\ParceiroPrecadastro;
+use App\Models\ParceiroTermo;
 use App\Models\User;
 use App\Services\Precadastro\AntifraudCheckinService;
 use App\Services\Precadastro\ConsultaDocumentoService;
@@ -41,8 +42,11 @@ class PublicPartnerRegistrationController extends Controller
     {
         $convite = $this->resolveConvite($token);
         $isLoggedInStaff = Auth::check();
-        $termoVersao = (string) ParametroSistema::getVal('TERMO_CADASTRO_VERSAO', 'v1.0');
-        $termoTexto = (string) ParametroSistema::getVal('TERMO_CADASTRO_TEXTO', '');
+        $termoVigente = ParceiroTermo::vigente();
+        $termoTitulo = $termoVigente?->titulo ?: 'TERMO DE ACEITE E CONFIRMAÇÃO DE CADASTRO';
+        $termoVersao = $termoVigente?->versao ?: (string) ParametroSistema::getVal('TERMO_CADASTRO_VERSAO', 'v1.0');
+        $termoTexto = $termoVigente?->conteudo ?: (string) ParametroSistema::getVal('TERMO_CADASTRO_TEXTO', '');
+        $termoCheckbox = $termoVigente?->texto_checkbox ?: 'Li e estou de acordo com as declarações acima.';
 
         if (!$convite || !$convite->precadastro) {
             return response()->view('public.partner_registration', [
@@ -52,14 +56,35 @@ class PublicPartnerRegistrationController extends Controller
                 'convite' => null,
                 'precadastro' => null,
                 'docsConfig' => [],
+                'termoVigente' => $termoVigente,
+                'termoTitulo' => $termoTitulo,
                 'termoVersao' => $termoVersao,
                 'termoTexto' => $termoTexto,
+                'termoCheckbox' => $termoCheckbox,
                 'isLoggedInStaff' => $isLoggedInStaff,
                 'loggedUser' => Auth::user(),
             ], 404);
         }
 
         $precadastro = $convite->precadastro;
+
+        if ($precadastro->status === ParceiroPrecadastro::STATUS_NAO_RECONHECIDO) {
+            return view('public.partner_registration', [
+                'estadoTela' => 'NAO_RECONHECIDO',
+                'mensagemEstado' => 'Este cadastro foi marcado como NÃO RECONHECIDO e bloqueado por segurança. Nossa equipe já foi notificada.',
+                'token' => $token,
+                'convite' => $convite,
+                'precadastro' => $precadastro,
+                'docsConfig' => [],
+                'termoVigente' => $termoVigente,
+                'termoTitulo' => $termoTitulo,
+                'termoVersao' => $termoVersao,
+                'termoTexto' => $termoTexto,
+                'termoCheckbox' => $termoCheckbox,
+                'isLoggedInStaff' => $isLoggedInStaff,
+                'loggedUser' => Auth::user(),
+            ]);
+        }
 
         if ($convite->usado_em || in_array($precadastro->status, [
             ParceiroPrecadastro::STATUS_CLIENTE_CONFIRMOU,
@@ -72,8 +97,11 @@ class PublicPartnerRegistrationController extends Controller
                 'convite' => $convite,
                 'precadastro' => $precadastro,
                 'docsConfig' => $this->consultaService->getDocumentosConfig($precadastro->tipo_pessoa),
+                'termoVigente' => $termoVigente,
+                'termoTitulo' => $termoTitulo,
                 'termoVersao' => $termoVersao,
                 'termoTexto' => $termoTexto,
+                'termoCheckbox' => $termoCheckbox,
                 'isLoggedInStaff' => $isLoggedInStaff,
                 'loggedUser' => Auth::user(),
             ]);
@@ -91,8 +119,11 @@ class PublicPartnerRegistrationController extends Controller
                 'convite' => $convite,
                 'precadastro' => $precadastro,
                 'docsConfig' => [],
+                'termoVigente' => $termoVigente,
+                'termoTitulo' => $termoTitulo,
                 'termoVersao' => $termoVersao,
                 'termoTexto' => $termoTexto,
+                'termoCheckbox' => $termoCheckbox,
                 'isLoggedInStaff' => $isLoggedInStaff,
                 'loggedUser' => Auth::user(),
             ]);
@@ -105,8 +136,11 @@ class PublicPartnerRegistrationController extends Controller
             'convite' => $convite,
             'precadastro' => $precadastro,
             'docsConfig' => $this->consultaService->getDocumentosConfig($precadastro->tipo_pessoa),
+            'termoVigente' => $termoVigente,
+            'termoTitulo' => $termoTitulo,
             'termoVersao' => $termoVersao,
             'termoTexto' => $termoTexto,
+            'termoCheckbox' => $termoCheckbox,
             'isLoggedInStaff' => $isLoggedInStaff,
             'loggedUser' => Auth::user(),
         ]);
@@ -413,13 +447,18 @@ class PublicPartnerRegistrationController extends Controller
 
         $validator = Validator::make($request->all(), [
             'aceite_termo' => 'required|accepted',
+            'confirmante_nome' => 'required|string|min:3|max:150',
+            'confirmante_cpf' => 'required|string|min:11|max:20',
             'codigo_otp' => 'required|string|size:6',
             'fingerprint' => 'nullable|string|max:128',
             'gps_latitude' => 'nullable|numeric|between:-90,90',
             'gps_longitude' => 'nullable|numeric|between:-180,180',
             'gps_precisao_m' => 'nullable|numeric|min:0',
         ], [
-            'aceite_termo.accepted' => 'É obrigatório ler e aceitar o Termo de Cadastro.',
+            'aceite_termo.accepted' => 'É obrigatório marcar "Li e estou de acordo com as declarações acima.".',
+            'confirmante_nome.required' => 'Informe o Nome de quem confirma o cadastro.',
+            'confirmante_nome.min' => 'Informe o nome completo de quem confirma.',
+            'confirmante_cpf.required' => 'Informe o CPF de quem confirma o cadastro.',
             'codigo_otp.required' => 'Informe o código OTP de 6 dígitos.',
             'codigo_otp.size' => 'O código OTP deve conter exatamente 6 dígitos.',
         ]);
@@ -427,6 +466,15 @@ class PublicPartnerRegistrationController extends Controller
         if ($validator->fails()) {
             return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
         }
+
+        $confirmanteCpf = ConsultaDocumentoService::limparDocumento($request->input('confirmante_cpf'));
+        if (!ConsultaDocumentoService::validarCpf($confirmanteCpf)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'CPF de quem confirma inválido. Confira os dígitos informados.',
+            ], 422);
+        }
+        $confirmanteNome = trim((string) $request->input('confirmante_nome'));
 
         // 1. Verifica documentos obrigatórios configurados para o tipo de pessoa
         $docsConfig = $this->consultaService->getDocumentosConfig($precadastro->tipo_pessoa);
@@ -474,19 +522,22 @@ class PublicPartnerRegistrationController extends Controller
             ], 422);
         }
 
-        $termoVersao = (string) ParametroSistema::getVal('TERMO_CADASTRO_VERSAO', 'v1.0');
-        $termoTexto = (string) ParametroSistema::getVal('TERMO_CADASTRO_TEXTO', '');
-        $termoHash = hash('sha256', $termoTexto);
+        $termoVigente = ParceiroTermo::vigente();
+        $termoVersao = $termoVigente?->versao ?: (string) ParametroSistema::getVal('TERMO_CADASTRO_VERSAO', 'v1.0');
+        $termoHash = $termoVigente?->hash_sha256 ?: hash('sha256', (string) ParametroSistema::getVal('TERMO_CADASTRO_TEXTO', ''));
 
-        $aceite = DB::transaction(function () use ($precadastro, $convite, $otp, $request, $termoVersao, $termoHash) {
+        $aceite = DB::transaction(function () use ($precadastro, $convite, $otp, $request, $termoVigente, $termoVersao, $termoHash, $confirmanteNome, $confirmanteCpf) {
             $otp->update(['verificado_em' => now()]);
             $convite->update(['usado_em' => now()]);
 
             $aceite = ParceiroAceite::create([
                 'precadastro_id' => $precadastro->id,
                 'convite_id' => $convite->id,
+                'termo_id' => $termoVigente?->id,
                 'termo_versao' => $termoVersao,
                 'termo_texto_hash' => $termoHash,
+                'confirmante_nome' => $confirmanteNome,
+                'confirmante_cpf' => $confirmanteCpf,
                 'ip' => $request->ip(),
                 'user_agent' => $request->userAgent(),
                 'fingerprint' => $request->input('fingerprint'),
@@ -514,8 +565,8 @@ class PublicPartnerRegistrationController extends Controller
                 ParceiroPrecadastro::STATUS_CLIENTE_CONFIRMOU,
                 null,
                 'CLIENTE',
-                "Cliente confirmou cadastro via OTP ({$termoVersao}) — Alerta inicial: {$avaliacaoInicial['nivel_alerta']}.",
-                ['aceite_id' => $aceite->id, 'nivel_alerta' => $avaliacaoInicial['nivel_alerta']],
+                "Cliente {$confirmanteNome} (CPF {$confirmanteCpf}) confirmou cadastro via OTP ({$termoVersao}) — Alerta inicial: {$avaliacaoInicial['nivel_alerta']}.",
+                ['aceite_id' => $aceite->id, 'termo_id' => $termoVigente?->id, 'nivel_alerta' => $avaliacaoInicial['nivel_alerta']],
                 $request->ip()
             );
 
@@ -546,6 +597,132 @@ class PublicPartnerRegistrationController extends Controller
             'data' => [
                 'status' => ParceiroPrecadastro::STATUS_CLIENTE_CONFIRMOU,
             ],
+        ]);
+    }
+
+    public function requestCorrection(Request $request, string $token)
+    {
+        if (Auth::check()) {
+            return response()->json(['success' => false, 'message' => 'Modo somente leitura para usuários logados no Zé Cotação.'], 403);
+        }
+
+        $convite = $this->resolveConvite($token);
+        if (!$convite || !$convite->estaValido() || !$convite->precadastro) {
+            return response()->json(['success' => false, 'message' => 'Convite inválido ou expirado.'], 410);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'mensagem' => 'required|string|min:5|max:1000',
+        ], [
+            'mensagem.required' => 'Descreva o que precisa ser corrigido no cadastro.',
+            'mensagem.min' => 'Informe pelo menos 5 caracteres descrevendo a correção desejada.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        $precadastro = $convite->precadastro;
+        $statusAnterior = $precadastro->status;
+        $mensagem = trim((string) $request->input('mensagem'));
+
+        DB::transaction(function () use ($precadastro, $statusAnterior, $mensagem, $request) {
+            $precadastro->update([
+                'status' => ParceiroPrecadastro::STATUS_PENDENTE_CLIENTE,
+                'motivo_devolucao_recusa' => 'Solicitação do cliente: ' . $mensagem,
+            ]);
+
+            $precadastro->registrarHistorico(
+                'CLIENTE_SOLICITOU_CORRECAO',
+                $statusAnterior,
+                ParceiroPrecadastro::STATUS_PENDENTE_CLIENTE,
+                null,
+                'CLIENTE',
+                "Cliente solicitou correção ao representante: {$mensagem}",
+                null,
+                $request->ip()
+            );
+
+            Notificacao::create([
+                'usuario_id' => $precadastro->criado_por_id,
+                'titulo' => 'Cliente solicitou correção de cadastro',
+                'mensagem' => "No pré-cadastro #{$precadastro->id} ({$precadastro->razao_social}), o cliente informou: {$mensagem}",
+                'link' => '/precadastros',
+                'lida' => false,
+            ]);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Solicitação de correção enviada ao representante comercial.',
+        ]);
+    }
+
+    public function unrecognized(Request $request, string $token)
+    {
+        if (Auth::check()) {
+            return response()->json(['success' => false, 'message' => 'Modo somente leitura para usuários logados no Zé Cotação.'], 403);
+        }
+
+        $convite = $this->resolveConvite($token);
+        if (!$convite || !$convite->precadastro) {
+            return response()->json(['success' => false, 'message' => 'Convite inválido.'], 404);
+        }
+
+        $precadastro = $convite->precadastro;
+        if (in_array($precadastro->status, [ParceiroPrecadastro::STATUS_APROVADO, ParceiroPrecadastro::STATUS_NAO_RECONHECIDO], true)) {
+            return response()->json(['success' => false, 'message' => 'Este cadastro já foi finalizado.'], 422);
+        }
+
+        $obs = trim((string) $request->input('motivo', 'Cliente clicou em "Não reconheço este cadastro".'));
+        $statusAnterior = $precadastro->status;
+
+        DB::transaction(function () use ($precadastro, $statusAnterior, $obs, $request) {
+            ParceiroConvite::where('precadastro_id', $precadastro->id)
+                ->whereNull('revogado_em')
+                ->whereNull('usado_em')
+                ->update(['revogado_em' => now()]);
+
+            $precadastro->update([
+                'status' => ParceiroPrecadastro::STATUS_NAO_RECONHECIDO,
+                'motivo_devolucao_recusa' => $obs,
+            ]);
+
+            $precadastro->registrarHistorico(
+                'CLIENTE_NAO_RECONHECEU',
+                $statusAnterior,
+                ParceiroPrecadastro::STATUS_NAO_RECONHECIDO,
+                null,
+                'CLIENTE',
+                "ALERTA DE SEGURANÇA: {$obs}",
+                ['user_agent' => $request->userAgent()],
+                $request->ip()
+            );
+
+            $destinatarios = User::where('ativo', true)
+                ->where(function ($q) use ($precadastro) {
+                    $q->where('pode_aprovar_cadastro', true)
+                        ->orWhereIn('papel', ['administrador', 'diretor'])
+                        ->orWhere('id', $precadastro->criado_por_id);
+                })
+                ->pluck('id')
+                ->unique();
+
+            foreach ($destinatarios as $uid) {
+                Notificacao::create([
+                    'usuario_id' => $uid,
+                    'titulo' => 'ALERTA: Cadastro NÃO RECONHECIDO pelo destinatário',
+                    'mensagem' => "O destinatário do link #{$precadastro->id} ({$precadastro->razao_social} - {$precadastro->cpf_cnpj}) clicou em 'Não reconheço este cadastro'. O link foi bloqueado.",
+                    'link' => "/aprovacoes-parceiros/{$precadastro->id}",
+                    'lida' => false,
+                ]);
+            }
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Registro de não reconhecimento salvo com sucesso. Este link foi bloqueado por segurança.',
+            'data' => ['status' => ParceiroPrecadastro::STATUS_NAO_RECONHECIDO],
         ]);
     }
 }

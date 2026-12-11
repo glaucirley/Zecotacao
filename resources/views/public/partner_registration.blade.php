@@ -73,6 +73,12 @@
             <h2 style="margin:0 0 8px 0; color:#0f172a;">Link Indisponível</h2>
             <p style="margin:0; color:#64748b;">{{ $mensagemEstado }}</p>
         </div>
+    @elseif($estadoTela === 'NAO_RECONHECIDO')
+        <div class="pub-card" style="text-align:center; padding:36px 20px; border-color:#fca5a5; background:#fef2f2;">
+            <div style="font-size:36px; margin-bottom:10px;">🛡️</div>
+            <h2 style="margin:0 0 8px 0; color:#991b1b;">Cadastro Marcado como Não Reconhecido</h2>
+            <p style="margin:0; color:#7f1d1d;">{{ $mensagemEstado }}</p>
+        </div>
     @elseif($estadoTela === 'JA_CONCLUIDO')
         <div class="pub-card" style="text-align:center; padding:36px 20px;">
             <div style="font-size:36px; margin-bottom:10px;">✅</div>
@@ -91,7 +97,7 @@
         </div>
 
         <!-- Etapa 1: Conferência de Dados -->
-        <div class="pub-card">
+        <div class="pub-card" id="step-1-dados">
             <h3 style="margin:0 0 12px 0; font-size:16px; color:#0f172a;">1. Confira e complete seus dados</h3>
             <form id="pub-dados-form" onsubmit="saveClientData(event)">
                 <div class="pub-grid-2" style="margin-bottom:12px;">
@@ -178,7 +184,18 @@
                 </div>
 
                 @if(!$isLoggedInStaff)
-                <button type="submit" id="btn-save-dados" class="btn btn-primary" style="font-weight:700;">Salvar Dados Conferidos</button>
+                <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between;">
+                    <button type="submit" id="btn-save-dados" class="btn btn-primary" style="font-weight:700;">Salvar Dados Conferidos</button>
+                    <button type="button" class="btn btn-outline" style="font-size:12px;" onclick="toggleSolicitarCorrecaoBox()">CNPJ/CPF errado? Pedir ajuste ao representante</button>
+                </div>
+                <div id="solicitar-correcao-box" style="display:none; margin-top:12px; padding:12px; background:#fff7ed; border:1px solid #fdba74; border-radius:10px;">
+                    <label class="pub-label" for="c-correcao-msg" style="color:#9a3412;">Descreva o que o representante precisa corrigir:</label>
+                    <textarea id="c-correcao-msg" class="pub-input" rows="2" placeholder="Ex.: O CNPJ informado está incorreto, favor atualizar para..."></textarea>
+                    <div style="margin-top:8px; display:flex; gap:8px;">
+                        <button type="button" id="btn-send-correcao" class="btn btn-outline" style="color:#c2410c; border-color:#fb923c; font-weight:700;" onclick="enviarPedidoCorrecao()">Enviar Pedido de Correção</button>
+                        <button type="button" class="btn btn-outline" onclick="toggleSolicitarCorrecaoBox()">Cancelar</button>
+                    </div>
+                </div>
                 @endif
             </form>
         </div>
@@ -218,13 +235,33 @@
 
         <!-- Etapa 3: Termo, Check-in & OTP -->
         <div class="pub-card">
-            <h3 style="margin:0 0 10px 0; font-size:16px; color:#0f172a;">3. Termo ({{ $termoVersao }}) e Confirmação por Código (OTP)</h3>
-            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; font-size:12.5px; white-space:pre-line; max-height:200px; overflow-y:auto; margin-bottom:12px; color:#334155;">{{ $termoTexto }}</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                <h3 style="margin:0; font-size:16px; color:#0f172a;">3. {{ $termoTitulo ?? 'TERMO DE ACEITE E CONFIRMAÇÃO DE CADASTRO' }}</h3>
+                <span style="font-size:11.5px; font-weight:700; color:#475569; background:#f1f5f9; padding:3px 9px; border-radius:999px;">Versão {{ $termoVersao }}</span>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px; font-size:13px; white-space:pre-line; max-height:280px; overflow-y:auto; margin-bottom:14px; color:#1e293b; line-height:1.5;">{{ $termoTexto }}</div>
 
-            <label style="display:flex; align-items:flex-start; gap:8px; font-size:13px; font-weight:600; color:#0f172a; margin-bottom:14px; cursor:pointer;">
+            <label style="display:flex; align-items:flex-start; gap:8px; font-size:13.5px; font-weight:700; color:#0f172a; margin-bottom:14px; cursor:pointer;">
                 <input type="checkbox" id="c-aceite-termo" style="margin-top:3px;" {{ $isLoggedInStaff ? 'disabled' : '' }}>
-                <span>Li e aceito integralmente os termos de veracidade cadastral e tratamento de dados acima ({{ $termoVersao }}).</span>
+                <span>{{ $termoCheckbox ?? 'Li e estou de acordo com as declarações acima.' }}</span>
             </label>
+
+            @php
+                $cpfPre = ($precadastro->tipo_pessoa !== 'PJ' && strlen(preg_replace('/\D/', '', (string) $precadastro->cpf_cnpj)) === 11)
+                    ? preg_replace('/(\d{3})(\d{3})(\d{3})(\d{2})/', '$1.$2.$3-$4', preg_replace('/\D/', '', (string) $precadastro->cpf_cnpj))
+                    : '';
+                $nomePre = $precadastro->contato_nome ?: ($precadastro->tipo_pessoa !== 'PJ' ? $precadastro->razao_social : '');
+            @endphp
+            <div class="pub-grid-2" style="margin-bottom:14px;">
+                <div>
+                    <label class="pub-label" for="c-confirmante-nome">Nome de quem confirma *</label>
+                    <input type="text" id="c-confirmante-nome" class="pub-input" value="{{ $nomePre }}" placeholder="Nome completo do responsável" required {{ $isLoggedInStaff ? 'disabled' : '' }}>
+                </div>
+                <div>
+                    <label class="pub-label" for="c-confirmante-cpf">CPF de quem confirma *</label>
+                    <input type="text" id="c-confirmante-cpf" class="pub-input" value="{{ $cpfPre }}" maxlength="14" placeholder="000.000.000-00" oninput="mascaraCpfConfirmante(this)" required {{ $isLoggedInStaff ? 'disabled' : '' }}>
+                </div>
+            </div>
 
             @if(!$isLoggedInStaff)
             <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; padding:12px; background:#eff6ff; border-radius:10px;">
@@ -239,15 +276,27 @@
             </div>
             <div id="otp-feedback-box" style="display:none; padding:10px 12px; border-radius:10px; font-size:13px; margin-bottom:14px;"></div>
 
-            <div class="pub-grid-2" style="align-items:end;">
-                <div>
-                    <label class="pub-label" for="c-otp-code">Código de Verificação (OTP) *</label>
-                    <input type="text" id="c-otp-code" class="pub-input" maxlength="6" placeholder="000000" inputmode="numeric">
-                </div>
-                <div>
-                    <button type="button" id="btn-accept-final" class="btn btn-primary" onclick="submitFinalAccept()" style="width:100%; padding:11px; font-weight:700;">Confirmar e Finalizar Cadastro</button>
+            <div style="margin-bottom:14px;">
+                <label class="pub-label" for="c-otp-code">Código de Verificação (OTP) *</label>
+                <input type="text" id="c-otp-code" class="pub-input" maxlength="6" placeholder="000000" inputmode="numeric" style="max-width:220px; font-weight:700; letter-spacing:2px;">
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; gap:10px;">
+                <button type="button" id="btn-accept-final" class="btn btn-primary" onclick="submitFinalAccept()" style="flex:1 1 200px; padding:12px 16px; font-weight:800;">CONFIRMO E ACEITO</button>
+                <button type="button" class="btn btn-outline" onclick="irParaCorrigirDados()" style="flex:1 1 160px; padding:12px 14px; font-weight:700; color:#0f172a;">CORRIGIR DADOS</button>
+                <button type="button" class="btn btn-outline" onclick="abrirNaoReconhecoBox()" style="flex:1 1 200px; padding:12px 14px; font-weight:700; color:#dc2626; border-color:#fca5a5;">NÃO RECONHEÇO ESTE CADASTRO</button>
+            </div>
+
+            <div id="nao-reconheco-box" style="display:none; margin-top:12px; padding:14px; background:#fef2f2; border:1px solid #fca5a5; border-radius:10px;">
+                <strong style="color:#991b1b; font-size:13.5px;">Confirmar que você NÃO reconhece este cadastro?</strong>
+                <p style="margin:6px 0 8px 0; font-size:12.5px; color:#7f1d1d;">Ao confirmar, este link será imediatamente bloqueado e nossa equipe de segurança será alertada.</p>
+                <input type="text" id="c-nao-reconheco-obs" class="pub-input" placeholder="Observação opcional (ex.: Nunca solicitei cadastro)" style="margin-bottom:10px;">
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" id="btn-confirm-nao-reconheco" class="btn btn-outline" style="background:#dc2626; color:#ffffff; border-color:#dc2626; font-weight:700;" onclick="confirmarNaoReconheco()">Sim, Bloquear e Reportar</button>
+                    <button type="button" class="btn btn-outline" onclick="document.getElementById('nao-reconheco-box').style.display='none'">Cancelar</button>
                 </div>
             </div>
+
             <div id="accept-feedback-box" style="display:none; padding:10px 12px; border-radius:10px; font-size:13px; margin-top:10px;"></div>
             <div style="font-size:11.5px; color:#64748b; margin-top:8px;">Ao confirmar, o navegador pode solicitar sua localização (GPS opcional) para validação antifraude.</div>
             @endif
@@ -473,10 +522,27 @@
     }
 
     async function submitFinalAccept() {
+        const confirmanteNome = (document.getElementById('c-confirmante-nome')?.value || '').trim();
+        const confirmanteCpf = (document.getElementById('c-confirmante-cpf')?.value || '').trim();
+
         if (!document.getElementById('c-aceite-termo').checked) {
-            const m = 'Marque o aceite do termo antes de confirmar.';
+            const m = 'Marque "Li e estou de acordo com as declarações acima." antes de confirmar.';
             setFeedbackBox('accept-feedback-box', `⚠️ ${m}`, 'warning');
             showToast(m, 'warning');
+            return;
+        }
+        if (confirmanteNome.length < 3) {
+            const m = 'Informe o Nome completo de quem confirma o cadastro.';
+            setFeedbackBox('accept-feedback-box', `⚠️ ${m}`, 'warning');
+            showToast(m, 'warning');
+            document.getElementById('c-confirmante-nome')?.focus();
+            return;
+        }
+        if (confirmanteCpf.replace(/\D/g, '').length !== 11) {
+            const m = 'Informe um CPF válido (11 dígitos) de quem confirma o cadastro.';
+            setFeedbackBox('accept-feedback-box', `⚠️ ${m}`, 'warning');
+            showToast(m, 'warning');
+            document.getElementById('c-confirmante-cpf')?.focus();
             return;
         }
         const codigo = document.getElementById('c-otp-code').value.trim();
@@ -497,6 +563,8 @@
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
                 body: JSON.stringify({
                     aceite_termo: true,
+                    confirmante_nome: confirmanteNome,
+                    confirmante_cpf: confirmanteCpf,
                     codigo_otp: codigo,
                     fingerprint: getClientFingerprint(),
                     ...gps
@@ -518,7 +586,87 @@
             showToast(errMsg, 'error');
         } finally {
             btn.disabled = false;
-            btn.innerText = 'Confirmar e Finalizar Cadastro';
+            btn.innerText = 'CONFIRMO E ACEITO';
+        }
+    }
+
+    function mascaraCpfConfirmante(input) {
+        let v = (input.value || '').replace(/\D/g, '').slice(0, 11);
+        v = v.replace(/(\d{3})(\d)/, '$1.$2');
+        v = v.replace(/(\d{3})(\d)/, '$1.$2');
+        v = v.replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+        input.value = v;
+    }
+
+    function irParaCorrigirDados() {
+        const card = document.getElementById('step-1-dados');
+        if (card) {
+            card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            card.style.boxShadow = '0 0 0 3px rgba(37,99,235,0.35)';
+            setTimeout(() => { card.style.boxShadow = ''; }, 2500);
+        }
+        document.getElementById('c-contato')?.focus();
+        showToast('Revise os campos na Etapa 1 e clique em "Salvar Dados Conferidos". Se precisar mudar CNPJ/Razão Social, use "Pedir ajuste ao representante".', 'info');
+    }
+
+    function toggleSolicitarCorrecaoBox() {
+        const box = document.getElementById('solicitar-correcao-box');
+        if (box) {
+            box.style.display = box.style.display === 'none' ? 'block' : 'none';
+        }
+    }
+
+    async function enviarPedidoCorrecao() {
+        const msg = (document.getElementById('c-correcao-msg')?.value || '').trim();
+        if (msg.length < 5) {
+            showToast('Descreva o que precisa ser corrigido (mínimo 5 caracteres).', 'warning');
+            return;
+        }
+        const btn = document.getElementById('btn-send-correcao');
+        btn.disabled = true;
+        try {
+            const res = await fetch(`${PUB_BASE}/solicitar-correcao`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                body: JSON.stringify({ mensagem: msg })
+            });
+            const { json } = await parseResponseSafe(res);
+            showToast(json.message || 'Solicitação enviada.', json.success ? 'success' : 'error');
+            if (json.success) {
+                toggleSolicitarCorrecaoBox();
+            }
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    function abrirNaoReconhecoBox() {
+        const box = document.getElementById('nao-reconheco-box');
+        if (box) {
+            box.style.display = 'block';
+            box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+    }
+
+    async function confirmarNaoReconheco() {
+        const obs = (document.getElementById('c-nao-reconheco-obs')?.value || '').trim();
+        const btn = document.getElementById('btn-confirm-nao-reconheco');
+        btn.disabled = true;
+        try {
+            const res = await fetch(`${PUB_BASE}/nao-reconheco`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                body: JSON.stringify({ motivo: obs || 'Destinatário não reconheceu o cadastro.' })
+            });
+            const { json } = await parseResponseSafe(res);
+            if (json.success) {
+                showToast(json.message, 'warning');
+                setTimeout(() => window.location.reload(), 900);
+            } else {
+                showToast(json.message || 'Falha ao registrar não reconhecimento.', 'error');
+            }
+        } finally {
+            btn.disabled = false;
         }
     }
 </script>
