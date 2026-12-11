@@ -120,17 +120,68 @@ class PdfService
         $quote->desconto = $approvedDiscount;
         $quote->total = $approvedTotal;
 
+        $logoBase64 = $this->resolveLogoBase64();
+        $formattedDocument = $this->formatCpfCnpj($quote->parceiro?->cnpj);
+        $formattedCep = $this->formatCep($quote->parceiro?->cep);
+
         $pdf = Pdf::loadView('pdf.cotacao', [
             'quote' => $quote,
             'items' => $items,
             'brandSummary' => $brandSummary,
+            'logoBase64' => $logoBase64,
+            'formattedDocument' => $formattedDocument,
+            'formattedCep' => $formattedCep,
         ]);
 
         // Customize paper dimensions and render settings
         $pdf->setPaper('a4', 'portrait')
             ->setWarnings(false)
-            ->setOption('isRemoteEnabled', true);
+            ->setOption('isRemoteEnabled', true)
+            ->setOption('isPhpEnabled', true);
 
         return $pdf;
+    }
+
+    protected function resolveLogoBase64(): ?string
+    {
+        foreach (['brand-logo.png', 'logo.png'] as $file) {
+            $path = public_path($file);
+            if (is_file($path) && is_readable($path)) {
+                $content = @file_get_contents($path);
+                if ($content !== false) {
+                    return 'data:image/png;base64,' . base64_encode($content);
+                }
+            }
+        }
+        return null;
+    }
+
+    protected function formatCpfCnpj(?string $doc): string
+    {
+        $raw = trim((string) $doc);
+        if ($raw === '') {
+            return 'N/A';
+        }
+        $digits = preg_replace('/\D/', '', $raw);
+        if (strlen($digits) === 14) {
+            return preg_replace('/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/', '$1.$2.$3/$4-$5', $digits);
+        }
+        if (strlen($digits) === 11) {
+            return preg_replace('/(\d{3})(\d{3})(\d{3})(\d{2})/', '$1.$2.$3-$4', $digits);
+        }
+        return $raw;
+    }
+
+    protected function formatCep(?string $cep): ?string
+    {
+        $raw = trim((string) $cep);
+        if ($raw === '') {
+            return null;
+        }
+        $digits = preg_replace('/\D/', '', $raw);
+        if (strlen($digits) === 8) {
+            return substr($digits, 0, 5) . '-' . substr($digits, 5, 3);
+        }
+        return $raw;
     }
 }
