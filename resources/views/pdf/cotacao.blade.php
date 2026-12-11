@@ -180,17 +180,6 @@
             text-transform: uppercase;
             margin-top: 2px;
         }
-        .prod-campaign-pill {
-            display: inline-block;
-            font-size: 8.5px;
-            color: #047857;
-            background-color: #ecfdf5;
-            border: 1px solid #a7f3d0;
-            border-radius: 3px;
-            padding: 1px 6px;
-            font-weight: bold;
-            margin-top: 3px;
-        }
         .text-right {
             text-align: right !important;
         }
@@ -431,12 +420,6 @@
                         <div class="prod-desc-title">{{ $item->produto->descricao ?? 'Produto indisponível' }}</div>
                         @if(!empty($item->produto?->marca))
                             <div class="prod-brand-sub">Marca: {{ $item->produto->marca }}</div>
-                        @endif
-                        @php
-                            $campanhaText = is_object($item->campanha) ? ($item->campanha->nome ?? null) : (is_string($item->campanha) ? $item->campanha : null);
-                        @endphp
-                        @if($item->mostrar_selo_campanha || $item->campanha_id || !empty($campanhaText))
-                            <div class="prod-campaign-pill">Campanha: {{ $campanhaText ?: 'Condição Especial Aplicada' }}</div>
                         @endif
                     </td>
                     <td class="text-center" style="color: #475569; font-weight: bold;">
