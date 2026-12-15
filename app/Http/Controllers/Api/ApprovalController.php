@@ -426,7 +426,7 @@ class ApprovalController extends Controller
                 if (!empty($resRestricao['erro_conexao'])) {
                     return response()->json([
                         'error' => 'RESTRICAO_ERRO_CONEXAO',
-                        'message' => 'Não foi possível validar as restrições comerciais no momento. Por favor, tente novamente.',
+                        'message' => $resRestricao['mensagem'] ?? \App\Services\RestricaoComercialService::mensagemErroConexao(),
                     ], 422);
                 }
                 if (!empty($resRestricao['bloqueados'])) {

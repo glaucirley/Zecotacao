@@ -297,7 +297,7 @@ class QuoteController extends Controller
                     if (empty($resRestricao['sucesso_consulta'])) {
                         return response()->json([
                             'error' => 'RESTRICAO_ERRO_CONEXAO',
-                            'message' => 'Não foi possível validar as restrições comerciais no Sankhya no momento. Tente novamente em instantes.'
+                            'message' => $resRestricao['mensagem_usuario'] ?? \App\Services\RestricaoComercialService::mensagemErroConexao($resRestricao['erro_tecnico'] ?? $resRestricao['msg_vendedor'] ?? null)
                         ], 422);
                     }
 
@@ -856,7 +856,7 @@ class QuoteController extends Controller
                 if (empty($resRestricao['sucesso_consulta'])) {
                     return response()->json([
                         'error' => 'RESTRICAO_ERRO_CONEXAO',
-                        'message' => 'Não foi possível validar as restrições comerciais no Sankhya no momento. Por favor, tente novamente.'
+                        'message' => $resRestricao['mensagem_usuario'] ?? \App\Services\RestricaoComercialService::mensagemErroConexao($resRestricao['erro_tecnico'] ?? $resRestricao['msg_vendedor'] ?? null)
                     ], 422);
                 }
 
@@ -887,7 +887,7 @@ class QuoteController extends Controller
                 \Illuminate\Support\Facades\Log::warning("Falha na validação de restrição do item: " . $e->getMessage());
                 return response()->json([
                     'error' => 'RESTRICAO_ERRO_CONEXAO',
-                    'message' => 'Não foi possível validar as restrições comerciais no Sankhya no momento. Por favor, tente novamente.'
+                    'message' => \App\Services\RestricaoComercialService::mensagemErroConexao($e->getMessage())
                 ], 422);
             }
         }

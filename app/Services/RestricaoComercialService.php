@@ -20,6 +20,43 @@ class RestricaoComercialService
     }
 
     /**
+     * Retorna uma mensagem amigável e orientada à ação para falhas de comunicação
+     * com o Oracle Sankhya durante a validação de restrições comerciais.
+     */
+    public static function mensagemErroConexao(?string $erroDetalhado = null): string
+    {
+        $texto = mb_strtolower(trim((string) $erroDetalhado), 'UTF-8');
+
+        if (
+            $texto !== '' && (
+                str_contains($texto, 'ora-01017') ||
+                str_contains($texto, 'autenticação') ||
+                str_contains($texto, 'autenticacao') ||
+                str_contains($texto, 'descriptografar') ||
+                str_contains($texto, 'configurações do banco sankhya incompletas')
+            )
+        ) {
+            return 'Falha de autenticação na comunicação com o Sankhya ao validar as restrições comerciais. Acione o administrador/TI para verificar as credenciais da integração em Parâmetros do Sistema.';
+        }
+
+        if (
+            $texto === '' ||
+            str_contains($texto, 'circuit-breaker') ||
+            str_contains($texto, 'temporariamente suspensa') ||
+            str_contains($texto, 'ora-12170') ||
+            str_contains($texto, 'ora-12541') ||
+            str_contains($texto, 'ora-12543') ||
+            str_contains($texto, 'timeout') ||
+            str_contains($texto, 'não foi possível alcançar') ||
+            str_contains($texto, 'nao foi possivel alcancar')
+        ) {
+            return 'Instabilidade temporária na comunicação com o Sankhya ao validar as restrições comerciais. Aguarde cerca de 2 minutos e tente novamente. Se o problema persistir, acione o suporte/TI para verificar a conexão com o servidor Sankhya.';
+        }
+
+        return 'O Sankhya não conseguiu responder à validação de restrições comerciais no momento. Aguarde alguns instantes e tente novamente; se persistir, acione o suporte/TI.';
+    }
+
+    /**
      * Chave de cache para produtos restritos por par vendedor + cliente + canal.
      */
     public function getCacheKey(string $codVend, string $codParc, string $canal = 'ZC'): string
@@ -264,6 +301,8 @@ class RestricaoComercialService
                 'fonte' => null,
                 'msg_vendedor' => 'Erro ao consultar restrições no Oracle: ' . $e->getMessage(),
                 'msg_cliente' => null,
+                'erro_tecnico' => $e->getMessage(),
+                'mensagem_usuario' => self::mensagemErroConexao($e->getMessage()),
                 'sucesso_consulta' => false,
             ];
         }
@@ -317,6 +356,7 @@ class RestricaoComercialService
 
         $bloqueados = [];
         $houveFalhaConexao = false;
+        $ultimoErroConexao = null;
 
         // Otimização de Performance: Consulta lote de restrições em 1 única query (ou direto do cache de 2 horas)
         $batchMap = null;
@@ -364,6 +404,7 @@ class RestricaoComercialService
 
             if (!$res['sucesso_consulta']) {
                 $houveFalhaConexao = true;
+                $ultimoErroConexao = $res['erro_tecnico'] ?? $res['msg_vendedor'] ?? $ultimoErroConexao;
                 continue;
             }
 
@@ -420,7 +461,7 @@ class RestricaoComercialService
                 'erro_conexao' => true,
                 'bloqueados' => $bloqueados,
                 'total_bloqueados' => count($bloqueados),
-                'mensagem' => 'Não foi possível validar as restrições comerciais, tente de novo.',
+                'mensagem' => self::mensagemErroConexao($ultimoErroConexao),
             ];
         }
 

@@ -183,7 +183,7 @@ class QuoteDeliveryService
         $restricaoService = app(\App\Services\RestricaoComercialService::class);
         $resRestricao = $restricaoService->validarCotacao($quote, 'ZC');
         if (!empty($resRestricao['erro_conexao'])) {
-            throw new \Exception('Não foi possível validar as restrições comerciais no momento. Por favor, tente novamente.');
+            throw new \Exception($resRestricao['mensagem'] ?? \App\Services\RestricaoComercialService::mensagemErroConexao());
         }
         if (!empty($resRestricao['bloqueados'])) {
             $count = count($resRestricao['bloqueados']);

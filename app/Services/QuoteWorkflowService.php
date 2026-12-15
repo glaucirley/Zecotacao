@@ -85,7 +85,7 @@ class QuoteWorkflowService
             return [
                 'success' => false,
                 'error' => 'RESTRICAO_ERRO_CONEXAO',
-                'message' => 'Não foi possível validar as restrições comerciais no momento. Por favor, tente novamente.',
+                'message' => $resRestricao['mensagem'] ?? \App\Services\RestricaoComercialService::mensagemErroConexao(),
             ];
         }
 
