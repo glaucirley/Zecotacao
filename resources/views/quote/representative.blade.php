@@ -50,14 +50,79 @@
         width: min(calc(100vw - 36px), 520px);
         max-width: calc(100vw - 36px);
         box-sizing: border-box;
-        z-index: 1050;
+        z-index: 10010;
         background: #ffffff;
         border: 1px solid #cbd5e1;
         border-radius: 8px;
         box-shadow: 0 10px 25px -5px rgba(0,0,0,0.15), 0 8px 10px -6px rgba(0,0,0,0.1);
-        max-height: 320px;
+        max-height: 260px;
         overflow-y: auto;
         margin-top: 4px;
+    }
+    #replace-unfound-modal .product-autocomplete-results {
+        max-width: 100%;
+        width: min(calc(100vw - 64px), 680px);
+    }
+    .ai-suggestion-box {
+        width: 100%;
+        margin-top: 8px;
+        padding: 9px 12px;
+        background: #ecfdf5;
+        border: 1px solid #6ee7b7;
+        border-radius: 8px;
+        font-size: 12px;
+        color: #065f46;
+        line-height: 1.4;
+    }
+    .ai-suggestion-unavailable {
+        width: 100%;
+        margin-top: 6px;
+        padding: 7px 10px;
+        background: #fffbeb;
+        border: 1px solid #fcd34d;
+        border-radius: 7px;
+        font-size: 11.5px;
+        color: #92400e;
+        line-height: 1.35;
+    }
+    .btn-confirm-suggestion {
+        background: #059669;
+        color: #ffffff;
+        border: none;
+        border-radius: 8px;
+        padding: 7px 12px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        box-shadow: 0 2px 4px rgba(5,150,105,0.22);
+        transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    .btn-confirm-suggestion:hover:not(:disabled) {
+        background: #047857;
+    }
+    .btn-confirm-suggestion:disabled {
+        opacity: 0.65;
+        cursor: wait;
+    }
+    .btn-other-product {
+        background: #ffffff;
+        color: #1d4ed8;
+        border: 1px solid #93c5fd;
+        border-radius: 8px;
+        padding: 6px 11px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        transition: background 0.15s ease;
+    }
+    .btn-other-product:hover {
+        background: #eff6ff;
     }
     @media (min-width: 641px) {
         .product-autocomplete-results {
@@ -1153,15 +1218,27 @@
 
         <!-- Bulk Selection Toolbar (Visible only when quote is editable and has items) -->
         <div id="bulk-items-toolbar" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
-            <label style="display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; font-size: 12.5px; font-weight: 600; color: #334155;">
-                <input type="checkbox" id="select-all-items-cb" onchange="toggleSelectAllVisibleItems(this.checked)" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--color-primary);">
-                <span>Selecionar todos</span>
-                <span id="selected-items-counter" style="font-size: 12px; font-weight: 600; color: #64748b;">(0 selecionados)</span>
-            </label>
-            <button type="button" id="btn-bulk-delete-items" onclick="deleteSelectedItems()" disabled
-                    style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 700; border: 1px solid #fecaca; background: #fee2e2; color: #b91c1c; cursor: not-allowed; opacity: 0.5; transition: all 0.15s ease;">
-                <span>🗑️ Excluir Selecionados</span>
-            </button>
+            <div style="display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <label style="display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; font-size: 12.5px; font-weight: 600; color: #334155;">
+                    <input type="checkbox" id="select-all-items-cb" onchange="toggleSelectAllVisibleItems(this.checked)" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--color-primary);">
+                    <span>Selecionar todos</span>
+                    <span id="selected-items-counter" style="font-size: 12px; font-weight: 600; color: #64748b;">(0 selecionados)</span>
+                </label>
+                <button type="button" id="btn-select-all-suggestions" onclick="selectAllVisibleWithSuggestions()"
+                        style="display: none; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 700; border: 1px solid #6ee7b7; background: #ecfdf5; color: #047857; cursor: pointer; transition: all 0.15s ease;">
+                    ✨ Selecionar com sugestão
+                </button>
+            </div>
+            <div style="display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <button type="button" id="btn-bulk-accept-suggestions" onclick="acceptSelectedAiSuggestions()"
+                        style="display: none; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 700; border: 1px solid #059669; background: #059669; color: #ffffff; cursor: pointer; box-shadow: 0 2px 4px rgba(5,150,105,0.2); transition: all 0.15s ease;">
+                    <span>✓ Aceitar Sugestões</span>
+                </button>
+                <button type="button" id="btn-bulk-delete-items" onclick="deleteSelectedItems()" disabled
+                        style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 700; border: 1px solid #fecaca; background: #fee2e2; color: #b91c1c; cursor: not-allowed; opacity: 0.5; transition: all 0.15s ease;">
+                    <span>🗑️ Excluir Selecionados</span>
+                </button>
+            </div>
         </div>
 
         <!-- Compact Item Cards Container (Replacing heavy table) -->
@@ -1169,7 +1246,8 @@
             <!-- Dynamically injected 3-line compact item cards -->
         </div>
 
-        <!-- Add Item Row -->
+        <!-- Add Item Row (anchored here so it can move into the quick-replace modal without scrolling) -->
+        <div id="add-item-form-anchor">
         <div id="add-item-form-container" style="margin-top: 16px; background-color: var(--color-bg); padding: 16px; border-radius: var(--radius-md); border: 1px solid var(--color-border); transition: all 0.2s ease;">
             <div id="replacing-unfound-banner" style="display: none; margin-bottom: 12px; padding: 10px 12px; background: #fff1f2; border: 1px solid #fda4af; border-radius: 8px; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
                 <div style="font-size: 12.5px; color: #9f1239; line-height: 1.35;">
@@ -1237,6 +1315,7 @@
                     Subtotal: R$ 0,00
                 </div>
             </div>
+        </div>
         </div>
     </div>
 
@@ -1562,6 +1641,22 @@
                 <span>Abrir WhatsApp</span>
             </button>
         </div>
+    </div>
+</div>
+
+<!-- Modal Rápido de Inclusão Manual (sem rolar a página) -->
+<div id="replace-unfound-modal" onclick="if (event.target === this) cancelManualInclusionReplacement()"
+     style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); z-index: 9999; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(2px);">
+    <div style="background: #ffffff; border-radius: 14px; width: 100%; max-width: 780px; max-height: 92vh; overflow: visible; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.28); display: flex; flex-direction: column;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; border-radius: 14px 14px 0 0;">
+            <div style="display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 700; color: #0f172a;">
+                <span>🔍</span>
+                <span>Selecionar Produto no Catálogo</span>
+            </div>
+            <button type="button" onclick="cancelManualInclusionReplacement()" aria-label="Fechar modal"
+                    style="border: none; background: transparent; color: #64748b; font-size: 24px; line-height: 1; cursor: pointer; padding: 0 4px;">&times;</button>
+        </div>
+        <div id="replace-unfound-modal-body" style="padding: 14px 18px 18px; overflow: visible;"></div>
     </div>
 </div>
 @endsection
@@ -3307,6 +3402,7 @@
         const item = quote.itens.find(i => i.id === itemId);
         if (!item) return;
 
+        syncDomInputsToLocalState();
         replacingUnfoundItemId = item.id;
         const rawDesc = getUnfoundItemDescription(item);
 
@@ -3316,6 +3412,8 @@
         const qtyEl = document.getElementById("replacing-unfound-qty");
         const formContainer = document.getElementById("add-item-form-container");
         const btnAdd = document.getElementById("btn-add-new-item");
+        const modal = document.getElementById("replace-unfound-modal");
+        const modalBody = document.getElementById("replace-unfound-modal-body");
 
         if (banner && descEl && qtyEl) {
             banner.style.display = "flex";
@@ -3323,8 +3421,9 @@
             qtyEl.innerText = `(Qtd solicitada: ${item.qtd})`;
         }
         if (formContainer) {
+            formContainer.style.marginTop = "0";
             formContainer.style.borderColor = "#2563eb";
-            formContainer.style.boxShadow = "0 0 0 3px rgba(37, 99, 235, 0.15)";
+            formContainer.style.boxShadow = "none";
         }
         if (btnAdd) {
             btnAdd.innerText = "✓ Incluir e Substituir";
@@ -3347,35 +3446,59 @@
         const searchInput = document.getElementById("add-product-search-input");
         if (searchInput) {
             document.getElementById("selected-product-id").value = "";
+            document.getElementById("new-item-sugerido").value = "";
+            document.getElementById("new-item-minimo").value = "";
+            document.getElementById("new-item-proposto").value = "";
+            const badge = document.getElementById("selected-product-badge");
+            if (badge) badge.style.display = "none";
+            document.getElementById("new-item-subtotal-label").innerText = "Subtotal: R$ 0,00";
             searchInput.value = searchWords || cleanTerm;
             document.getElementById("clear-selected-prod-btn").style.display = searchInput.value ? "block" : "none";
         }
 
+        // Move the form into the centered modal to avoid scrolling down/up
+        if (modal && modalBody && formContainer) {
+            modalBody.appendChild(formContainer);
+            modal.style.display = "flex";
+            document.body.style.overflow = "hidden";
+        }
+
         renderUnfoundItemsPanel();
 
-        if (formContainer) {
-            formContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
         setTimeout(() => {
             if (searchInput) {
                 searchInput.focus();
+                searchInput.select();
                 if (searchInput.value.trim().length >= 1) {
                     fetchSearchProductsForAdd(searchInput.value.trim());
                 }
             }
-        }, 250);
+        }, 80);
     }
 
     function cancelManualInclusionReplacement() {
         replacingUnfoundItemId = null;
         const banner = document.getElementById("replacing-unfound-banner");
         const formContainer = document.getElementById("add-item-form-container");
+        const formAnchor = document.getElementById("add-item-form-anchor");
+        const modal = document.getElementById("replace-unfound-modal");
         const btnAdd = document.getElementById("btn-add-new-item");
+        if (typeof hideAddProductDropdown === 'function') {
+            hideAddProductDropdown();
+        }
         if (banner) banner.style.display = "none";
         if (formContainer) {
+            formContainer.style.marginTop = "16px";
             formContainer.style.borderColor = "var(--color-border)";
             formContainer.style.boxShadow = "none";
+            if (formAnchor && formContainer.parentElement !== formAnchor) {
+                formAnchor.appendChild(formContainer);
+            }
         }
+        if (modal) {
+            modal.style.display = "none";
+        }
+        document.body.style.overflow = "";
         if (btnAdd) {
             btnAdd.innerText = "+ Adicionar";
             btnAdd.style.background = "";
@@ -3386,6 +3509,15 @@
             renderUnfoundItemsPanel();
         }
     }
+
+    document.addEventListener("keydown", function(e) {
+        if (e.key === "Escape") {
+            const modal = document.getElementById("replace-unfound-modal");
+            if (modal && modal.style.display !== "none") {
+                cancelManualInclusionReplacement();
+            }
+        }
+    });
 
     // Render Compact 3-Line Cards (Point 1)
     function renderItems() {
@@ -3600,6 +3732,9 @@
                     const prodUn = item.produto ? item.produto.unidade : 'UN';
                     const prodMarca = item.produto?.marca || item.marca || '';
                     const isUnfound = Boolean(item.nao_encontrado);
+                    const aiSug = isUnfound && item.sugestao_ia ? item.sugestao_ia : null;
+                    const hasQuotableAiSug = Boolean(aiSug && aiSug.cotavel_na_regiao && aiSug.produto_id);
+                    const aiSugStockVal = (hasQuotableAiSug && aiSug.estoque !== null && aiSug.estoque !== undefined) ? parseFloat(aiSug.estoque) : null;
                     const prodStock = (item.produto && item.produto.estoque !== null && item.produto.estoque !== undefined) 
                         ? parseFloat(item.produto.estoque) 
                         : (item.estoque !== null && item.estoque !== undefined ? parseFloat(item.estoque) : null);
@@ -3670,6 +3805,38 @@
                                             <strong>⚠️ Item solicitado pelo cliente:</strong> "${escapeHtml(item.descricao_original || prodDesc)}"
                                             ${item.observacao_ia ? `<div style="font-size:11px; color:#be123c; margin-top:2px;">Obs IA: ${escapeHtml(item.observacao_ia)}</div>` : ''}
                                         </div>
+                                        ${hasQuotableAiSug ? `
+                                            <div class="ai-suggestion-box">
+                                                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                                                    <div style="min-width:0; flex:1;">
+                                                        <div style="font-size:11px; font-weight:700; color:#047857; text-transform:uppercase; letter-spacing:0.02em; margin-bottom:2px;">
+                                                            ✨ Sugestão da IA disponível no catálogo
+                                                        </div>
+                                                        <div style="font-size:12.5px; font-weight:700; color:#064e3b;">
+                                                            [${escapeHtml(aiSug.codigo_sankhya)}] ${escapeHtml(aiSug.descricao)}
+                                                            ${aiSug.unidade ? `<span style="font-weight:500; color:#047857;"> · ${escapeHtml(aiSug.unidade)}</span>` : ''}
+                                                        </div>
+                                                    </div>
+                                                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:11.5px;">
+                                                        <span style="background:#ffffff; border:1px solid #6ee7b7; color:#047857; padding:2px 7px; border-radius:5px; font-weight:700; white-space:nowrap;">
+                                                            Mín: R$ ${formatCurrency(aiSug.preco_minimo)}
+                                                        </span>
+                                                        <span style="background:#f8fafc; border:1px solid #cbd5e1; color:#334155; padding:2px 7px; border-radius:5px; font-weight:600; white-space:nowrap;">
+                                                            Sug: R$ ${formatCurrency(aiSug.preco_sugerido)}
+                                                        </span>
+                                                        ${aiSugStockVal !== null ? `
+                                                            <span style="background:${aiSugStockVal > 0 ? '#f0fdf4' : '#fef2f2'}; border:1px solid ${aiSugStockVal > 0 ? '#bbf7d0' : '#fecaca'}; color:${aiSugStockVal > 0 ? '#166534' : '#991b1b'}; padding:2px 7px; border-radius:5px; font-weight:600; white-space:nowrap;">
+                                                                📦 ${escapeHtml(aiSug.estoque_formatado || String(aiSugStockVal))} ${escapeHtml(aiSug.unidade || 'UN')}
+                                                            </span>
+                                                        ` : ''}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ` : (aiSug && aiSug.motivo_indisponivel ? `
+                                            <div class="ai-suggestion-unavailable">
+                                                ⚠️ <strong>Sugestão da IA (${escapeHtml(aiSug.codigo_sankhya || 'S/C')}) indisponível:</strong> ${escapeHtml(aiSug.motivo_indisponivel)}
+                                            </div>
+                                        ` : '')}
                                     ` : (item.descricao_original ? `
                                         <div style="width:100%; font-size:11.5px; color:#64748b; margin-top:2px;">
                                             <span style="font-weight:600; color:#475569;">Pedido original:</span> "${escapeHtml(item.descricao_original)}"
@@ -3702,11 +3869,22 @@
                                 `}
 
                                 ${isUnfound ? (
-                                    !isItemLocked ? `
-                                        <button type="button" onclick="startManualInclusionForUnfoundItem(${item.id})" style="background:#2563eb; color:#ffffff; border:none; border-radius:8px; padding:7px 12px; font-size:12px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; box-shadow:0 2px 4px rgba(37,99,235,0.2);">
-                                            🔍 + Incluir Manualmente no Catálogo
-                                        </button>
-                                    ` : `<span style="font-size:12px; color:#be123c; font-weight:700;">Não cotado</span>`
+                                    !isItemLocked ? (
+                                        hasQuotableAiSug ? `
+                                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+                                                <button type="button" class="btn-confirm-suggestion" onclick="acceptSingleAiSuggestion(${item.id}, this)">
+                                                    ✓ Confirmar Sugestão
+                                                </button>
+                                                <button type="button" class="btn-other-product" onclick="startManualInclusionForUnfoundItem(${item.id})">
+                                                    🔍 Outro Produto
+                                                </button>
+                                            </div>
+                                        ` : `
+                                            <button type="button" onclick="startManualInclusionForUnfoundItem(${item.id})" style="background:#2563eb; color:#ffffff; border:none; border-radius:8px; padding:7px 12px; font-size:12px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; box-shadow:0 2px 4px rgba(37,99,235,0.2);">
+                                                🔍 + Incluir Manualmente no Catálogo
+                                            </button>
+                                        `
+                                    ) : `<span style="font-size:12px; color:#be123c; font-weight:700;">Não cotado</span>`
                                 ) : (!isItemLocked ? `
                                     <div class="item-price-proposto-wrap" style="display:flex; align-items:center; gap:6px;">
                                         <div class="price-stepper ${isBelowMin ? 'price-below-min' : ''}">
@@ -3734,7 +3912,11 @@
                             <div class="item-line-3">
                                 <div class="item-benchmarks">
                                     ${isUnfound ? `
-                                        <span style="color:#be123c; font-weight:600;">Selecione o item equivalente no catálogo para definir preço</span>
+                                        <span style="color:${hasQuotableAiSug ? '#047857' : '#be123c'}; font-weight:600;">
+                                            ${hasQuotableAiSug
+                                                ? 'Confirme a sugestão da IA acima (entra pelo Preço Mín.) ou escolha outro produto'
+                                                : 'Selecione o item equivalente no catálogo para definir preço'}
+                                        </span>
                                     ` : (!isItemLocked ? `
                                         <button type="button" class="benchmark-chip-btn" onclick="setProposedPrice(${item.id}, ${parseFloat(item.preco_unit_sugerido || 0)})" title="Toque para aplicar o Preço Sugerido">
                                             Sug. R$ ${formatCurrency(item.preco_unit_sugerido)}
@@ -4314,6 +4496,37 @@
         updateBulkSelectionUI();
     }
 
+    function isItemWithQuotableSuggestion(item) {
+        return Boolean(
+            item &&
+            item.nao_encontrado &&
+            item.status_item !== 'recusado' &&
+            item.sugestao_ia &&
+            item.sugestao_ia.cotavel_na_regiao &&
+            item.sugestao_ia.produto_id
+        );
+    }
+
+    function selectAllVisibleWithSuggestions() {
+        if (!quote || !Array.isArray(quote.itens) || !Array.isArray(lastRenderedItemIds)) return;
+        const visibleSet = new Set(lastRenderedItemIds);
+        let added = 0;
+        quote.itens.forEach(item => {
+            if (visibleSet.has(item.id) && isItemWithQuotableSuggestion(item)) {
+                selectedItemIds.add(item.id);
+                added++;
+            }
+        });
+        document.querySelectorAll('.item-select-cb').forEach(cb => {
+            const id = parseInt(cb.getAttribute('data-item-id'), 10);
+            if (selectedItemIds.has(id)) cb.checked = true;
+        });
+        updateBulkSelectionUI();
+        if (added > 0) {
+            showToast(`${added} item(ns) com sugestão da IA selecionado(s). Clique em "Aceitar Sugestões" para incluir todos de uma vez.`, 'info');
+        }
+    }
+
     function updateBulkSelectionUI() {
         if (quote && Array.isArray(quote.itens)) {
             const validSet = new Set(quote.itens.map(i => i.id));
@@ -4326,6 +4539,8 @@
         const selectAllCb = document.getElementById('select-all-items-cb');
         const counterEl = document.getElementById('selected-items-counter');
         const deleteBtn = document.getElementById('btn-bulk-delete-items');
+        const acceptSugBtn = document.getElementById('btn-bulk-accept-suggestions');
+        const selectSugBtn = document.getElementById('btn-select-all-suggestions');
         if (!toolbar || !selectAllCb || !counterEl || !deleteBtn) return;
 
         const locked = Boolean(isEditingLocked || (quote && !['EM_CRIACAO', 'DEVOLVIDA'].includes(quote.status)));
@@ -4342,6 +4557,40 @@
         const totalSelected = selectedItemIds.size;
         counterEl.innerText = `(${totalSelected} ${totalSelected === 1 ? 'selecionado' : 'selecionados'})`;
 
+        // Count visible & selected items that have quotable AI suggestions
+        let visibleWithSuggestionCount = 0;
+        let selectedWithSuggestionCount = 0;
+        if (quote && Array.isArray(quote.itens)) {
+            const visibleSet = new Set(lastRenderedItemIds);
+            quote.itens.forEach(it => {
+                if (isItemWithQuotableSuggestion(it)) {
+                    if (visibleSet.has(it.id)) visibleWithSuggestionCount++;
+                    if (selectedItemIds.has(it.id)) selectedWithSuggestionCount++;
+                }
+            });
+        }
+
+        if (selectSugBtn) {
+            if (visibleWithSuggestionCount > 0) {
+                selectSugBtn.style.display = 'inline-flex';
+                selectSugBtn.innerHTML = `✨ Selecionar com sugestão (${visibleWithSuggestionCount})`;
+            } else {
+                selectSugBtn.style.display = 'none';
+            }
+        }
+
+        if (acceptSugBtn) {
+            if (selectedWithSuggestionCount > 0) {
+                acceptSugBtn.style.display = 'inline-flex';
+                acceptSugBtn.disabled = false;
+                acceptSugBtn.style.opacity = '1';
+                acceptSugBtn.style.cursor = 'pointer';
+                acceptSugBtn.innerHTML = `<span>✓ Aceitar Sugestões (${selectedWithSuggestionCount})</span>`;
+            } else {
+                acceptSugBtn.style.display = 'none';
+            }
+        }
+
         if (totalSelected > 0) {
             deleteBtn.disabled = false;
             deleteBtn.style.opacity = '1';
@@ -4353,6 +4602,125 @@
             deleteBtn.style.cursor = 'not-allowed';
             deleteBtn.innerHTML = `<span>🗑️ Excluir Selecionados</span>`;
         }
+    }
+
+    async function applyAcceptedSuggestionsRequest(entries, onFinally) {
+        if (!Array.isArray(entries) || entries.length === 0) return;
+
+        const prevScrollY = window.scrollY;
+        syncDomInputsToLocalState();
+        if (autoSaveQuoteTimer) {
+            clearTimeout(autoSaveQuoteTimer);
+            autoSaveQuoteTimer = null;
+        }
+        await saveDraft(false);
+
+        try {
+            const res = await fetch(`${QUOTE_BASE_URL}/itens/aceitar-sugestoes`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ itens: entries })
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (data.data && Array.isArray(data.data.itens)) {
+                const acceptedOldIds = Array.isArray(data.aceitos) ? data.aceitos.map(a => a.old_item_id) : [];
+                acceptedOldIds.forEach(oldId => selectedItemIds.delete(oldId));
+                if (replacingUnfoundItemId && acceptedOldIds.includes(replacingUnfoundItemId)) {
+                    cancelManualInclusionReplacement();
+                }
+
+                quote.itens = mergeServerItemsWithLocalState(data.data.itens);
+                recalculateTotalsFromState();
+                if (data.data.historico) {
+                    quote.historico = data.data.historico;
+                    renderAuditTrail();
+                    renderAttentionBanners();
+                }
+                renderItems();
+                updateBulkSelectionUI();
+                requestAnimationFrame(() => window.scrollTo({ top: prevScrollY, behavior: 'auto' }));
+            }
+
+            if (res.ok && data.success) {
+                if (parseInt(data.falhas_count || 0, 10) > 0 && Array.isArray(data.falhas)) {
+                    const details = data.falhas.slice(0, 3).map(f => `${f.descricao}: ${f.motivo}`).join(' | ');
+                    showToast(`${data.message} Pendências: ${details}`, 'warning');
+                } else {
+                    showToast(data.message || 'Sugestão da IA confirmada!', 'success');
+                }
+                scheduleAutoSaveQuote();
+            } else {
+                const errMsg = data.message || data.error || `Operação recusada pelo servidor HTTP ${res.status}`;
+                showToast(errMsg, 'error');
+            }
+        } catch (e) {
+            console.error("Erro ao aceitar sugestões da IA:", e);
+            showToast("Erro de conexão ao confirmar sugestão da IA.", 'error');
+        } finally {
+            if (typeof onFinally === 'function') onFinally();
+        }
+    }
+
+    async function acceptSingleAiSuggestion(itemId, btnEl) {
+        if (isEditingLocked) {
+            showToast("Esta cotação está bloqueada para edições.", 'warning');
+            return;
+        }
+        syncDomInputsToLocalState();
+        const item = quote?.itens?.find(i => i.id === itemId);
+        if (!item || !isItemWithQuotableSuggestion(item)) {
+            showToast("Sugestão da IA indisponível para este item.", 'warning');
+            return;
+        }
+
+        const originalHtml = btnEl ? btnEl.innerHTML : '';
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.innerHTML = '⏳ Aplicando...';
+        }
+
+        await applyAcceptedSuggestionsRequest([{
+            item_id: item.id,
+            produto_id: item.sugestao_ia.produto_id,
+            qtd: parseInt(item.qtd, 10) || 1,
+        }], () => {
+            if (btnEl && document.body.contains(btnEl)) {
+                btnEl.disabled = false;
+                btnEl.innerHTML = originalHtml;
+            }
+        });
+    }
+
+    async function acceptSelectedAiSuggestions() {
+        if (isEditingLocked) {
+            showToast("Esta cotação está bloqueada para edições.", 'warning');
+            return;
+        }
+        syncDomInputsToLocalState();
+
+        const entries = (quote?.itens || [])
+            .filter(it => selectedItemIds.has(it.id) && isItemWithQuotableSuggestion(it))
+            .map(it => ({
+                item_id: it.id,
+                produto_id: it.sugestao_ia.produto_id,
+                qtd: parseInt(it.qtd, 10) || 1,
+            }));
+
+        if (entries.length === 0) {
+            showToast("Selecione ao menos um item não encontrado com sugestão disponível da IA.", 'warning');
+            return;
+        }
+
+        const btn = document.getElementById('btn-bulk-accept-suggestions');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span>⏳ Aplicando...</span>';
+        }
+
+        await applyAcceptedSuggestionsRequest(entries, () => {
+            updateBulkSelectionUI();
+        });
     }
 
     async function deleteSelectedItems() {
