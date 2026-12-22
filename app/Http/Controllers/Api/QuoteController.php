@@ -738,17 +738,20 @@ class QuoteController extends Controller
                 ]);
             });
 
+            $freshQuote = $quote->fresh([
+                'parceiro',
+                'representante.equipe.gestor',
+                'itens.produto',
+                'justificativas.anexos',
+                'anexos',
+                'historico.usuario',
+            ]);
+            $this->attachAiSuggestionsToQuote($freshQuote);
+
             return response()->json([
                 'success' => true,
                 'message' => 'Cotação atualizada com sucesso.',
-                'data' => $quote->fresh([
-                    'parceiro',
-                    'representante.equipe.gestor',
-                    'itens.produto',
-                    'justificativas.anexos',
-                    'anexos',
-                    'historico.usuario',
-                ])
+                'data' => $freshQuote
             ]);
 
         } catch (\Throwable $e) {
@@ -2162,11 +2165,14 @@ class QuoteController extends Controller
             \Illuminate\Support\Facades\Log::warning("Falha ao revalidar restrições na reabertura da cotação ID {$quote->id}: " . $e->getMessage());
         }
 
+        $freshQuote = $quote->fresh(['itens.produto', 'historico.usuario']);
+        $this->attachAiSuggestionsToQuote($freshQuote);
+
         return response()->json([
             'success' => true,
             'message' => 'Cotação reaberta para edição com sucesso.',
             'status' => 'EM_CRIACAO',
-            'data' => $quote->fresh(['itens.produto', 'historico.usuario'])
+            'data' => $freshQuote
         ]);
     }
 
