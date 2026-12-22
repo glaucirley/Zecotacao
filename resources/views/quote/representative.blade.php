@@ -3872,7 +3872,7 @@
                                     !isItemLocked ? (
                                         hasQuotableAiSug ? `
                                             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
-                                                <button type="button" class="btn-confirm-suggestion" onclick="acceptSingleAiSuggestion(${item.id}, this)">
+                                                <button type="button" class="btn-confirm-suggestion" onclick="acceptSingleAiSuggestion(${item.id}, this, ${aiSug.produto_id})">
                                                     ✓ Confirmar Sugestão
                                                 </button>
                                                 <button type="button" class="btn-other-product" onclick="startManualInclusionForUnfoundItem(${item.id})">
@@ -4338,7 +4338,8 @@
                     qtd: parseInt(it.qtd, 10) || 1,
                     preco_unit_proposto: parseFloat(parseFloat(it.preco_unit_proposto || 0).toFixed(2)),
                     subtotal: it.subtotal,
-                    ajuste_percentual: it.ajuste_percentual
+                    ajuste_percentual: it.ajuste_percentual,
+                    sugestao_ia: it.sugestao_ia
                 });
             }
         });
@@ -4351,7 +4352,8 @@
                     qtd: local.qtd,
                     preco_unit_proposto: local.preco_unit_proposto,
                     subtotal: roundUpCents(local.qtd * local.preco_unit_proposto),
-                    ajuste_percentual: local.ajuste_percentual !== undefined ? local.ajuste_percentual : sItem.ajuste_percentual
+                    ajuste_percentual: local.ajuste_percentual !== undefined ? local.ajuste_percentual : sItem.ajuste_percentual,
+                    sugestao_ia: sItem.sugestao_ia !== undefined ? sItem.sugestao_ia : local.sugestao_ia
                 };
             }
             return sItem;
@@ -4662,14 +4664,15 @@
         }
     }
 
-    async function acceptSingleAiSuggestion(itemId, btnEl) {
+    async function acceptSingleAiSuggestion(itemId, btnEl, fallbackProdutoId = null) {
         if (isEditingLocked) {
             showToast("Esta cotação está bloqueada para edições.", 'warning');
             return;
         }
         syncDomInputsToLocalState();
-        const item = quote?.itens?.find(i => i.id === itemId);
-        if (!item || !isItemWithQuotableSuggestion(item)) {
+        const item = quote?.itens?.find(i => String(i.id) === String(itemId));
+        const targetProdutoId = item?.sugestao_ia?.produto_id || fallbackProdutoId;
+        if (!item || !targetProdutoId) {
             showToast("Sugestão da IA indisponível para este item.", 'warning');
             return;
         }
@@ -4682,7 +4685,7 @@
 
         await applyAcceptedSuggestionsRequest([{
             item_id: item.id,
-            produto_id: item.sugestao_ia.produto_id,
+            produto_id: parseInt(targetProdutoId, 10),
             qtd: parseInt(item.qtd, 10) || 1,
         }], () => {
             if (btnEl && document.body.contains(btnEl)) {
