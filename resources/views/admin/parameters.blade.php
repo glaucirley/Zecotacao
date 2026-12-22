@@ -346,6 +346,42 @@
         </div>
     </div>
 
+    <!-- COTACAO_ACRESCIMO_ITEM_ATIVO / COTACAO_ACRESCIMO_ITEM_VALOR -->
+    <div class="param-card">
+        <div class="param-header">
+            <div>
+                <h4 class="param-title">
+                    Acréscimo Unitário Automático nos Itens da Cotação
+                    <span class="param-key-badge">COTACAO_ACRESCIMO_ITEM_ATIVO</span>
+                    <span class="param-key-badge">COTACAO_ACRESCIMO_ITEM_VALOR</span>
+                </h4>
+            </div>
+            <span class="user-role-label" style="background:#0284c7;">Diretoria</span>
+        </div>
+        <div class="param-description">
+            Soma automaticamente um valor fixo ao <strong>preço unitário</strong> (sugerido, mínimo e inicial proposto) de cada item em <strong>novas cotações</strong> (manual, N8N/IA, inclusão manual e aceite de sugestão da IA). Cotações antigas já criadas ou enviadas permanecem intactas.
+        </div>
+        <div class="param-example-box">
+            <strong>Exemplo prático:</strong> Com <code>R$ 0,01</code> ativo, um item de <code>R$ 15,00</code> (Qtd: <code>10</code>) passa para <code>R$ 15,01 × 10 = R$ 150,10</code>, fechando a multiplicação exata no painel e no PDF.
+        </div>
+        <div class="param-action-row" style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end;">
+            <div class="param-input-group" style="max-width: 340px; flex: 1; min-width: 220px;">
+                <label style="display:block; font-size:12px; font-weight:600; color:#475569; margin-bottom:4px;">Status da regra</label>
+                <select id="val-COTACAO_ACRESCIMO_ITEM_ATIVO" class="form-control" style="font-size: 13.5px; padding: 8px 12px;">
+                    <option value="true">Ativo (Aplicar acréscimo no preço unitário)</option>
+                    <option value="false">Inativo (Usar preço exato da tabela)</option>
+                </select>
+            </div>
+            <div class="param-input-group" style="max-width: 220px; min-width: 160px;">
+                <label style="display:block; font-size:12px; font-weight:600; color:#475569; margin-bottom:4px;">Valor por unidade (R$)</label>
+                <div style="position: relative; width: 100%;">
+                    <span style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 12.5px; color: #64748b; font-weight: 700;">R$</span>
+                    <input type="number" id="val-COTACAO_ACRESCIMO_ITEM_VALOR" class="form-control" min="0" max="100" step="0.01" style="font-size: 14px; padding: 8px 12px 8px 34px; font-weight: 600;">
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Tab 1 Unified Save Button -->
     <div style="display:flex; justify-content:flex-end; margin-top:20px; padding:16px 20px; background:#ffffff; border-radius:12px; border:1px solid #e2e8f0; box-shadow:0 1px 3px rgba(0,0,0,0.02);">
         <button type="button" class="btn btn-primary" onclick="saveTabParameters('alcada', this)" style="padding:10px 24px; font-weight:700; font-size:13.5px; display:flex; align-items:center; gap:8px;">

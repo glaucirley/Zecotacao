@@ -368,8 +368,11 @@ class QuoteController extends Controller
                         })->first();
 
                     if ($priceItem && (float)$priceItem->preco_venda > 0) {
-                        $sugerido = round((float)$priceItem->preco_venda, 2);
-                        $minimo = (float)$priceItem->preco_minimo > 0 ? round((float)$priceItem->preco_minimo, 2) : round((float)$priceItem->preco_venda * 0.90, 2);
+                        $acrescimoUnit = CotacaoItem::getAcrescimoUnitarioAtivo();
+                        $baseSug = round((float)$priceItem->preco_venda, 2);
+                        $baseMin = (float)$priceItem->preco_minimo > 0 ? round((float)$priceItem->preco_minimo, 2) : round((float)$priceItem->preco_venda * 0.90, 2);
+                        $sugerido = CotacaoItem::aplicarAcrescimoUnitario($baseSug, $acrescimoUnit);
+                        $minimo = CotacaoItem::aplicarAcrescimoUnitario($baseMin, $acrescimoUnit);
                         $custo = round((float)$priceItem->custo_variavel, 2);
                         $imposto = 18.00;
                     } elseif (in_array($prod->codigo_sankhya, ['PROD001', 'PROD002', 'PROD003']) && app()->environment('testing')) {
@@ -894,12 +897,13 @@ class QuoteController extends Controller
         try {
             DB::transaction(function () use ($request, $quote, $produto, $priceItem) {
                 // Resolve suggested and minimum prices server-side to prevent bypass
+                $acrescimoUnit = CotacaoItem::getAcrescimoUnitarioAtivo();
                 $serverPrecoSugerido = $priceItem && (float)$priceItem->preco_venda > 0
-                    ? round((float)$priceItem->preco_venda, 2)
+                    ? CotacaoItem::aplicarAcrescimoUnitario(round((float)$priceItem->preco_venda, 2), $acrescimoUnit)
                     : round((float)($produto->preco_tabela ?: $produto->preco_venda ?: 0), 2);
 
                 $serverPrecoMinimo = $priceItem && (float)$priceItem->preco_minimo > 0
-                    ? round((float)$priceItem->preco_minimo, 2)
+                    ? CotacaoItem::aplicarAcrescimoUnitario(round((float)$priceItem->preco_minimo, 2), $acrescimoUnit)
                     : round((float)($produto->preco_minimo ?: $produto->venda_minima ?: $serverPrecoSugerido), 2);
 
                 if ($serverPrecoSugerido <= 0 && in_array($produto->codigo_sankhya, ['PROD001', 'PROD002', 'PROD003']) && app()->environment('testing')) {
@@ -1404,9 +1408,10 @@ class QuoteController extends Controller
                 continue;
             }
 
-            $precoSugerido = round((float) $priceItem->preco_venda, 2);
+            $acrescimoUnit = CotacaoItem::getAcrescimoUnitarioAtivo();
+            $precoSugerido = CotacaoItem::aplicarAcrescimoUnitario(round((float) $priceItem->preco_venda, 2), $acrescimoUnit);
             $precoMinimo = ((float) $priceItem->preco_minimo > 0)
-                ? round((float) $priceItem->preco_minimo, 2)
+                ? CotacaoItem::aplicarAcrescimoUnitario(round((float) $priceItem->preco_minimo, 2), $acrescimoUnit)
                 : $precoSugerido;
             $precoInicial = $precoMinimo > 0 ? $precoMinimo : $precoSugerido;
 
@@ -1663,12 +1668,13 @@ class QuoteController extends Controller
             try {
                 $qtd = max(1, (int) ($entry['qtd'] ?? $unfoundItem->qtd ?? 1));
 
+                $acrescimoUnit = CotacaoItem::getAcrescimoUnitarioAtivo();
                 $serverPrecoSugerido = ($priceItem && (float) $priceItem->preco_venda > 0)
-                    ? round((float) $priceItem->preco_venda, 2)
+                    ? CotacaoItem::aplicarAcrescimoUnitario(round((float) $priceItem->preco_venda, 2), $acrescimoUnit)
                     : ($isTestingFixture ? 100.00 : 0.00);
 
                 $serverPrecoMinimo = ($priceItem && (float) $priceItem->preco_minimo > 0)
-                    ? round((float) $priceItem->preco_minimo, 2)
+                    ? CotacaoItem::aplicarAcrescimoUnitario(round((float) $priceItem->preco_minimo, 2), $acrescimoUnit)
                     : ($isTestingFixture ? 80.00 : $serverPrecoSugerido);
 
                 $precoSugerido = $serverPrecoSugerido;
@@ -2598,6 +2604,7 @@ class QuoteController extends Controller
         }
 
         $processed = [];
+        $acrescimoUnit = CotacaoItem::getAcrescimoUnitarioAtivo();
         foreach ($rawProducts as $p) {
             $desc = trim($p->descricao ?? '');
             $cod = trim($p->codigo_sankhya ?? '');
@@ -2618,8 +2625,10 @@ class QuoteController extends Controller
                 $p->cotavel = false;
                 $p->motivo_bloqueio = "Tabela inexistente: A região deste cliente não possui tabela de preços vinculada no Sankhya.";
             } elseif ($priceItem && (float)$priceItem->preco_venda > 0) {
-                $p->preco_sugerido = round((float)$priceItem->preco_venda, 2);
-                $p->preco_minimo = (float)$priceItem->preco_minimo > 0 ? round((float)$priceItem->preco_minimo, 2) : round((float)$priceItem->preco_venda * 0.90, 2);
+                $baseSug = round((float)$priceItem->preco_venda, 2);
+                $baseMin = (float)$priceItem->preco_minimo > 0 ? round((float)$priceItem->preco_minimo, 2) : round((float)$priceItem->preco_venda * 0.90, 2);
+                $p->preco_sugerido = CotacaoItem::aplicarAcrescimoUnitario($baseSug, $acrescimoUnit);
+                $p->preco_minimo = CotacaoItem::aplicarAcrescimoUnitario($baseMin, $acrescimoUnit);
                 $p->custo = round((float)$priceItem->custo_variavel, 2);
                 $p->cotavel = true;
             } elseif (in_array($p->codigo_sankhya, ['PROD001', 'PROD002', 'PROD003']) && app()->environment('testing')) {

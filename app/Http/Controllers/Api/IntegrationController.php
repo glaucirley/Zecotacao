@@ -711,6 +711,7 @@ class IntegrationController extends Controller
                 // 6. Recreate Quote Items
                 $unfoundCount = 0;
                 $inactiveCount = 0;
+                $acrescimoUnit = CotacaoItem::getAcrescimoUnitarioAtivo();
                 foreach ($data['itens'] as $idx => $item) {
                     $itemCode = trim((string)($item['codigo_sankhya'] ?? ''));
                     $isCodeMissing = ($itemCode === '' || $itemCode === '0' || strtolower($itemCode) === 'null' || strtolower($itemCode) === 'n/a' || str_starts_with($itemCode, 'SEM_CODIGO'));
@@ -731,11 +732,24 @@ class IntegrationController extends Controller
                     $precoSugerido = $isInactive ? 0.00 : (float)($item['preco_unit_sugerido'] ?? 0.00);
                     $precoMinimo = $isInactive ? 0.00 : (float)($item['preco_minimo'] ?? 0.00);
                     $precoProposto = $isInactive ? 0.00 : (float)($item['preco_unit_proposto'] ?? 0.00);
+                    $ajustePercentual = $item['ajuste_percentual'] ?? 0.00;
+
+                    if (!$isInactive && !$isUnfound && $acrescimoUnit > 0) {
+                        $precoSugerido = CotacaoItem::aplicarAcrescimoUnitario($precoSugerido, $acrescimoUnit);
+                        $precoMinimo = CotacaoItem::aplicarAcrescimoUnitario($precoMinimo, $acrescimoUnit);
+                        $precoProposto = CotacaoItem::aplicarAcrescimoUnitario($precoProposto, $acrescimoUnit);
+                        if ($precoSugerido > 0 && $precoProposto > 0) {
+                            $ajustePercentual = round(max(-999.99, min(999.99, (($precoProposto - $precoSugerido) / $precoSugerido) * 100)), 2);
+                        }
+                    }
+
                     $itemSubtotal = $isInactive
                         ? 0.00
-                        : ((isset($item['subtotal']) && (float)$item['subtotal'] > 0)
-                            ? (float)$item['subtotal']
-                            : ceil(round(round($qtd * ($precoProposto > 0 ? $precoProposto : $precoSugerido), 4) * 100, 2)) / 100);
+                        : (($acrescimoUnit > 0 && !$isUnfound)
+                            ? ceil(round(round($qtd * ($precoProposto > 0 ? $precoProposto : $precoSugerido), 4) * 100, 2)) / 100
+                            : ((isset($item['subtotal']) && (float)$item['subtotal'] > 0)
+                                ? (float)$item['subtotal']
+                                : ceil(round(round($qtd * ($precoProposto > 0 ? $precoProposto : $precoSugerido), 4) * 100, 2)) / 100));
 
                     $itemDataToCreate = [
                         'cotacao_id' => $quote->id,
@@ -744,7 +758,7 @@ class IntegrationController extends Controller
                         'preco_unit_sugerido' => $precoSugerido,
                         'preco_minimo' => $precoMinimo,
                         'preco_unit_proposto' => $precoProposto,
-                        'ajuste_percentual' => $item['ajuste_percentual'] ?? 0.00,
+                        'ajuste_percentual' => $ajustePercentual,
                         'subtotal' => $itemSubtotal,
                         'status_item' => 'pendente',
                         'margem_calculada' => $item['margem_calculada'] ?? null,
