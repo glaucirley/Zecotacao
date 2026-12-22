@@ -22,6 +22,8 @@ class ParameterController extends Controller
 
         $defaults = [
             ['chave' => 'REENVIO_PARCIAL_MODO', 'valor' => 'RECALCULA_TUDO', 'descricao' => 'Modo de processamento de cotacoes devolvidas ao reabrir para edicao (RECALCULA_TUDO ou SO_ITENS_ALTERADOS)', 'tipo' => 'texto', 'editavel_por' => 'diretor'],
+            ['chave' => 'COTACAO_ACRESCIMO_ITEM_ATIVO', 'valor' => 'true', 'descricao' => 'Ativa o acréscimo configurável no preço unitário dos itens em novas cotações e adições de itens', 'tipo' => 'booleano', 'editavel_por' => 'diretor'],
+            ['chave' => 'COTACAO_ACRESCIMO_ITEM_VALOR', 'valor' => '0.01', 'descricao' => 'Valor em reais (R$) somado ao preço unitário de cada item quando COTACAO_ACRESCIMO_ITEM_ATIVO estiver ativo', 'tipo' => 'numero', 'editavel_por' => 'diretor'],
             ['chave' => 'VALIDADE_PADRAO_HORAS', 'valor' => '24', 'descricao' => 'Validade padrao em horas de uma nova cotacao', 'tipo' => 'numero', 'editavel_por' => 'diretor'],
             ['chave' => 'EXIGE_ANEXO_JUSTIFICATIVA', 'valor' => 'true', 'descricao' => 'Exige anexo de comprovante/documento ao enviar justificativa de desconto abaixo do preco minimo', 'tipo' => 'booleano', 'editavel_por' => 'diretor'],
             ['chave' => 'REGRA_LIBERACAO_DESCONTO', 'valor' => 'PRECO_MINIMO', 'descricao' => 'Regra para liberação automática de cotação: ALCADA_REPRESENTANTE (desconto acima da alçada do vendedor exige aprovação) ou PRECO_MINIMO (libera se estiver acima do mínimo)', 'tipo' => 'texto', 'editavel_por' => 'diretor'],
@@ -114,11 +116,24 @@ class ParameterController extends Controller
             ], 422);
         }
 
-        if ($param->tipo === 'numero' && !is_numeric($valor)) {
-            return response()->json([
-                'error' => 'Validation error',
-                'message' => 'O valor deve ser um número válido.'
-            ], 422);
+        if ($param->tipo === 'numero') {
+            $valor = str_replace(',', '.', trim($valor));
+            if (!is_numeric($valor)) {
+                return response()->json([
+                    'error' => 'Validation error',
+                    'message' => 'O valor deve ser um número válido.'
+                ], 422);
+            }
+            if ($chave === 'COTACAO_ACRESCIMO_ITEM_VALOR') {
+                $numVal = (float) $valor;
+                if ($numVal < 0 || $numVal > 100) {
+                    return response()->json([
+                        'error' => 'Validation error',
+                        'message' => 'O acréscimo unitário deve estar entre R$ 0,00 e R$ 100,00.'
+                    ], 422);
+                }
+                $valor = number_format($numVal, 2, '.', '');
+            }
         }
 
         $param->update(['valor' => $valor]);

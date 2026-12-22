@@ -369,6 +369,7 @@ class ProductController extends Controller
         }
 
         $canViewCosts = \App\Models\User::canUserViewCosts();
+        $acrescimoUnit = \App\Models\CotacaoItem::getAcrescimoUnitarioAtivo();
 
         $items = [];
         foreach ($rawProducts as $p) {
@@ -392,8 +393,10 @@ class ProductController extends Controller
                 $precoMinimo = 0.00;
                 $motivoBloqueioPreco = "Tabela inexistente: A região deste cliente não possui tabela de preços vinculada na TSIREG do Sankhya.";
             } elseif ($priceItem && (float)$priceItem->preco_venda > 0) {
-                $precoSugerido = round((float)$priceItem->preco_venda, 2);
-                $precoMinimo = (float)$priceItem->preco_minimo > 0 ? round((float)$priceItem->preco_minimo, 2) : round((float)$priceItem->preco_venda * 0.90, 2);
+                $baseSug = round((float)$priceItem->preco_venda, 2);
+                $baseMin = (float)$priceItem->preco_minimo > 0 ? round((float)$priceItem->preco_minimo, 2) : round((float)$priceItem->preco_venda * 0.90, 2);
+                $precoSugerido = \App\Models\CotacaoItem::aplicarAcrescimoUnitario($baseSug, $acrescimoUnit);
+                $precoMinimo = \App\Models\CotacaoItem::aplicarAcrescimoUnitario($baseMin, $acrescimoUnit);
                 if ($canViewCosts) {
                     $custo = round((float)$priceItem->custo_variavel, 2);
                     if ($precoSugerido > 0 && $custo > 0) {

@@ -245,6 +245,44 @@ class CotacaoItem extends Model
         $this->attributes['subtotal'] = ceil(round(round((float)$value, 4) * 100, 2)) / 100;
     }
 
+    /**
+     * Retorna o acréscimo unitário ativo (em R$) a ser somado ao preço unitário dos itens.
+     * Padrão: ativo (true) com valor R$ 0,01 caso o parâmetro ainda não exista no banco.
+     */
+    public static function getAcrescimoUnitarioAtivo(): float
+    {
+        $ativo = filter_var(
+            ParametroSistema::getVal('COTACAO_ACRESCIMO_ITEM_ATIVO', true),
+            FILTER_VALIDATE_BOOLEAN
+        );
+        if (!$ativo) {
+            return 0.00;
+        }
+
+        $rawValor = ParametroSistema::getVal('COTACAO_ACRESCIMO_ITEM_VALOR', '0.01');
+        $normalizado = str_replace(',', '.', trim((string) $rawValor));
+        $valor = round((float) $normalizado, 2);
+
+        return $valor > 0 ? $valor : 0.00;
+    }
+
+    /**
+     * Aplica o acréscimo unitário configurado a um preço unitário positivo (> 0).
+     */
+    public static function aplicarAcrescimoUnitario(float $preco, ?float $acrescimo = null): float
+    {
+        $preco = round($preco, 2);
+        if ($preco <= 0) {
+            return $preco;
+        }
+
+        $inc = $acrescimo !== null
+            ? round(max(0.00, $acrescimo), 2)
+            : self::getAcrescimoUnitarioAtivo();
+
+        return $inc > 0 ? round($preco + $inc, 2) : $preco;
+    }
+
     protected function updateInconsistenteFlag(): void
     {
         $sug = (float)($this->attributes['preco_unit_sugerido'] ?? 0);
