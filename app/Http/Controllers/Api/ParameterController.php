@@ -50,7 +50,13 @@ class ParameterController extends Controller
             ParametroSistema::firstOrCreate(['chave' => $d['chave']], $d);
         }
 
-        $params = ParametroSistema::where('chave', '!=', 'SANKHYA_DB_PASS')->get();
+        $hiddenKeys = [
+            'SANKHYA_DB_PASS',
+            'ASSISTENTE_IA_GEMINI_KEY',
+            'ASSISTENTE_IA_OPENAI_KEY',
+            'ASSISTENTE_IA_CLAUDE_KEY',
+        ];
+        $params = ParametroSistema::whereNotIn('chave', $hiddenKeys)->get();
 
         $encPass = ParametroSistema::getVal('SANKHYA_DB_PASS');
         $hasCustomPass = false;
@@ -79,10 +85,10 @@ class ParameterController extends Controller
             return response()->json(['error' => 'Forbidden. Only administrators and directors can edit system parameters.'], 403);
         }
 
-        if ($chave === 'SANKHYA_DB_PASS') {
+        if (in_array($chave, ['SANKHYA_DB_PASS', 'ASSISTENTE_IA_GEMINI_KEY', 'ASSISTENTE_IA_OPENAI_KEY', 'ASSISTENTE_IA_CLAUDE_KEY'], true)) {
             return response()->json([
                 'error' => 'Forbidden',
-                'message' => 'A senha do banco do Sankhya não pode ser alterada diretamente por esta rota. Utilize a tela de conectividade do Sankhya.'
+                'message' => 'Credenciais criptografadas não podem ser alteradas diretamente por esta rota. Utilize a aba específica do módulo.'
             ], 403);
         }
 

@@ -227,6 +227,7 @@ class HomologacaoSeeder extends Seeder
                 'senha_hash' => $senhaPadrao,
                 'telefone' => '(11) 99999-0005',
                 'codigo_sankhya' => '9001',
+                'pode_usar_assistente_ia' => true,
                 'ativo' => true,
             ]
         );
@@ -240,9 +241,13 @@ class HomologacaoSeeder extends Seeder
                 'senha_hash' => $senhaPadrao,
                 'telefone' => '(11) 99999-0006',
                 'codigo_sankhya' => '9002',
+                'pode_usar_assistente_ia' => false,
                 'ativo' => true,
             ]
         );
+
+        User::whereIn('email', ['admin@homolog.zecotacao.local', 'diretor@homolog.zecotacao.local'])
+            ->update(['pode_usar_assistente_ia' => true]);
 
         // 4. Parceiros fictícios
         Parceiro::updateOrCreate(
@@ -258,6 +263,7 @@ class HomologacaoSeeder extends Seeder
                 'cidade' => 'São Paulo',
                 'uf' => 'SP',
                 'cep' => '01310100',
+                'codigo_tabela_preco' => '01',
                 'carteira_livre' => false,
                 'vendedor_1_codigo' => '9001',
                 'ativo' => true,
@@ -277,44 +283,58 @@ class HomologacaoSeeder extends Seeder
                 'cidade' => 'Curitiba',
                 'uf' => 'PR',
                 'cep' => '80020310',
+                'codigo_tabela_preco' => '01',
                 'carteira_livre' => true,
                 'vendedor_1_codigo' => '9002',
                 'ativo' => true,
             ]
         );
 
-        // 5. Produtos fictícios
-        Produto::updateOrCreate(
-            ['codigo_sankhya' => '88001'],
-            [
-                'descricao' => 'Produto Teste Homolog A 1L',
-                'marca' => 'HOMOLOG',
-                'unidade' => 'UN',
-                'estoque' => 150,
-                'ativo' => true,
-            ]
+        // 5. Tabela de Preço + Produtos fictícios (incluindo pares ambíguos para teste do Assistente de IA)
+        $tabela = \App\Models\TabelaPreco::updateOrCreate(
+            ['codigo_sankhya' => '01'],
+            ['nome_tabela' => 'Tabela Padrão Homologação', 'ativa' => true]
         );
 
-        Produto::updateOrCreate(
-            ['codigo_sankhya' => '88002'],
-            [
-                'descricao' => 'Produto Teste Homolog B 10kg',
-                'marca' => 'HOMOLOG',
-                'unidade' => 'CX',
-                'estoque' => 80,
-                'ativo' => true,
-            ]
-        );
+        $produtosSeed = [
+            ['cod' => '88001', 'desc' => 'Produto Teste Homolog A 1L', 'marca' => 'HOMOLOG', 'un' => 'UN', 'est' => 150, 'sug' => 85.00, 'min' => 75.00, 'custo' => 45.00],
+            ['cod' => '88002', 'desc' => 'Produto Teste Homolog B 10kg', 'marca' => 'HOMOLOG', 'un' => 'CX', 'est' => 80, 'sug' => 280.00, 'min' => 250.00, 'custo' => 160.00],
+            ['cod' => '88003', 'desc' => 'Produto Teste Homolog C 50ml', 'marca' => 'HOMOLOG', 'un' => 'UN', 'est' => 300, 'sug' => 45.00, 'min' => 38.00, 'custo' => 22.00],
+            ['cod' => '3147', 'desc' => 'AEROCID PRATA SPRAY 12X500 ML', 'marca' => 'PRATA', 'un' => 'UN', 'est' => 120, 'sug' => 18.90, 'min' => 14.54, 'custo' => 9.80],
+            ['cod' => '1128', 'desc' => 'MATA BICHEIRA LEPECID 12X400ML', 'marca' => 'OUROFINO', 'un' => 'UN', 'est' => 340, 'sug' => 14.23, 'min' => 11.22, 'custo' => 7.40],
+            ['cod' => '4245', 'desc' => 'MATA BICHEIRA MAX PRATA 12X500ML VANSIL', 'marca' => 'VANSIL', 'un' => 'UN', 'est' => 95, 'sug' => 21.01, 'min' => 16.96, 'custo' => 11.50],
+            ['cod' => '783', 'desc' => 'THUYA AVICOLA NATURRICH 24X100ML', 'marca' => 'NATURRICH', 'un' => 'UN', 'est' => 210, 'sug' => 18.00, 'min' => 14.46, 'custo' => 8.90],
+            ['cod' => '808', 'desc' => 'SERINGA AUTOM. 50ML (COMPLETA) TRIANGULO', 'marca' => 'TRIANGULO', 'un' => 'UN', 'est' => 18, 'sug' => 330.68, 'min' => 285.21, 'custo' => 210.00],
+            ['cod' => '3727', 'desc' => 'SERINGA AUTOM. 50ML (COMPLETA) MALETA', 'marca' => 'HOPP', 'un' => 'UN', 'est' => 25, 'sug' => 310.00, 'min' => 285.77, 'custo' => 205.00],
+            ['cod' => '9101', 'desc' => 'VACINA AFTOSA BOVINA 50 DOSES', 'marca' => 'VALLEE', 'un' => 'FR', 'est' => 60, 'sug' => 96.00, 'min' => 82.00, 'custo' => 58.00],
+        ];
 
-        Produto::updateOrCreate(
-            ['codigo_sankhya' => '88003'],
-            [
-                'descricao' => 'Produto Teste Homolog C 50ml',
-                'marca' => 'HOMOLOG',
-                'unidade' => 'UN',
-                'estoque' => 300,
-                'ativo' => true,
-            ]
-        );
+        foreach ($produtosSeed as $ps) {
+            $prod = Produto::updateOrCreate(
+                ['codigo_sankhya' => $ps['cod']],
+                [
+                    'descricao' => $ps['desc'],
+                    'marca' => $ps['marca'],
+                    'unidade' => $ps['un'],
+                    'estoque' => $ps['est'],
+                    'custo_variavel' => $ps['custo'],
+                    'ativo' => true,
+                ]
+            );
+
+            \App\Models\TabelaPrecoItem::updateOrCreate(
+                [
+                    'tabela_preco_id' => $tabela->id,
+                    'codigo_sankhya_produto' => $ps['cod'],
+                ],
+                [
+                    'codigo_sankhya_tabela' => '01',
+                    'produto_id' => $prod->id,
+                    'preco_venda' => $ps['sug'],
+                    'preco_minimo' => $ps['min'],
+                    'custo_variavel' => $ps['custo'],
+                ]
+            );
+        }
     }
 }

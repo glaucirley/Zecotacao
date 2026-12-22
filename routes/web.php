@@ -79,6 +79,9 @@ Route::middleware('auth')->group(function () {
     // Authenticated View/Edit Quote by ID
     Route::get('/cotacoes/id/{id}', [WebViewController::class, 'quoteDetail']);
 
+    // Embedded AI Quote Assistant
+    Route::get('/cotacoes/assistente', [WebViewController::class, 'aiQuoteAssistant']);
+
     // Partner Pre-Registrations & Approval Views
     Route::get('/precadastros', [WebViewController::class, 'preRegistrations']);
     Route::get('/aprovacoes-parceiros', [WebViewController::class, 'partnerApprovals']);

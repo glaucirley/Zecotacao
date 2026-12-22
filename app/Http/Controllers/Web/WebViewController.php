@@ -266,4 +266,22 @@ class WebViewController extends Controller
         }
         return view('admin.partner_approval_detail', ['precadastroId' => (int) $id]);
     }
+
+    /**
+     * Embedded AI Quote Assistant (Split-screen chat + item verification).
+     */
+    public function aiQuoteAssistant()
+    {
+        $ativo = filter_var(ParametroSistema::getVal('ASSISTENTE_IA_ATIVO', true), FILTER_VALIDATE_BOOLEAN);
+        if (!$ativo) {
+            abort(403, 'O Assistente de IA está desativado nas configurações do sistema.');
+        }
+        if (!Auth::user()->podeUsarAssistenteIa()) {
+            abort(403, 'Seu usuário não possui permissão para utilizar o Assistente de IA.');
+        }
+
+        return view('quote.ai_assistant', [
+            'useMobileLayout' => Auth::user()->usaInterfaceMobile(),
+        ]);
+    }
 }

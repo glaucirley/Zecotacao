@@ -177,6 +177,12 @@
         </svg>
         Cadastro de Parceiros &amp; Termo
     </button>
+    <button type="button" class="param-nav-tab" id="tab-btn-assistente-ia" onclick="switchParamTab('assistente-ia')">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/>
+        </svg>
+        Assistente de IA
+    </button>
 </div>
 
 <!-- Loading Spinner -->
@@ -813,6 +819,149 @@
 
 </div>
 
+<!-- ========================================== -->
+<!-- ABA 6: ASSISTENTE DE IA (MULTI-PROVEDOR)   -->
+<!-- ========================================== -->
+<div id="tab-content-assistente-ia" class="tab-content-panel" style="display: none;">
+    <datalist id="ai-model-suggestions">
+        <option value="gemini-2.5-flash">
+        <option value="gemini-2.5-pro">
+        <option value="gemini-2.0-flash">
+        <option value="gpt-4o-mini">
+        <option value="gpt-4o">
+        <option value="claude-sonnet-4-5">
+        <option value="claude-haiku-4-5">
+        <option value="simulado-local">
+    </datalist>
+
+    <div class="param-card">
+        <div class="param-header">
+            <div>
+                <h4 class="param-title">
+                    Configurações Gerais &amp; Roteamento por Tipo de Entrada
+                    <span class="param-key-badge">ASSISTENTE_IA_ATIVO</span>
+                </h4>
+            </div>
+            <span class="user-role-label" style="background:#0f2d5e;">Administrador</span>
+        </div>
+        <div class="param-description">
+            Vincule livremente um provedor e modelo de IA para cada tipo de entrada (ex.: Texto no Gemini, Foto no Claude, Áudio no GPT). Para liberar aos representantes, marque também a permissão <strong>"Usa Assistente de IA"</strong> no cadastro de cada usuário.
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; margin:14px 0 18px;">
+            <div>
+                <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:4px;">Módulo Assistente de IA</label>
+                <select id="ia-cfg-ativo" class="form-control">
+                    <option value="1">Ativo (liberado para usuários com permissão)</option>
+                    <option value="0">Desativado globalmente</option>
+                </select>
+            </div>
+            <div>
+                <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:4px;">Limite diário de mensagens por usuário</label>
+                <input type="number" id="ia-cfg-limite" class="form-control" min="1" max="5000" value="60">
+            </div>
+        </div>
+
+        <div style="overflow-x:auto; margin-bottom:18px;">
+            <table style="width:100%; border-collapse:collapse; font-size:13px;">
+                <thead>
+                    <tr style="background:#f8fafc; border-bottom:1px solid #e2e8f0; text-align:left;">
+                        <th style="padding:10px;">Tipo de Entrada</th>
+                        <th style="padding:10px;">Provedor</th>
+                        <th style="padding:10px;">Modelo (campo livre)</th>
+                        <th style="padding:10px;">Observação</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr style="border-bottom:1px solid #f1f5f9;">
+                        <td style="padding:10px; font-weight:700;">💬 Texto <span style="font-size:10.5px; color:#059669;">(Entrega 1)</span></td>
+                        <td style="padding:10px;">
+                            <select id="ia-rt-texto-prov" class="form-control">
+                                <option value="simulado">Simulado (sem chave)</option>
+                                <option value="gemini">Google Gemini</option>
+                                <option value="openai">OpenAI (GPT)</option>
+                                <option value="claude">Anthropic (Claude)</option>
+                            </select>
+                        </td>
+                        <td style="padding:10px;"><input type="text" id="ia-rt-texto-mod" list="ai-model-suggestions" class="form-control" placeholder="gemini-2.5-flash"></td>
+                        <td style="padding:10px; font-size:11.5px; color:#64748b;">Ativo agora em homologação.</td>
+                    </tr>
+                    <tr style="border-bottom:1px solid #f1f5f9;">
+                        <td style="padding:10px; font-weight:700;">📷 Foto <span style="font-size:10.5px; color:#64748b;">(Entrega 2)</span></td>
+                        <td style="padding:10px;">
+                            <select id="ia-rt-foto-prov" class="form-control">
+                                <option value="simulado">Simulado (sem chave)</option>
+                                <option value="gemini">Google Gemini</option>
+                                <option value="openai">OpenAI (GPT)</option>
+                                <option value="claude">Anthropic (Claude)</option>
+                            </select>
+                        </td>
+                        <td style="padding:10px;"><input type="text" id="ia-rt-foto-mod" list="ai-model-suggestions" class="form-control" placeholder="gemini-2.5-flash"></td>
+                        <td style="padding:10px; font-size:11.5px; color:#64748b;">Gemini, OpenAI e Claude suportam visão.</td>
+                    </tr>
+                    <tr style="border-bottom:1px solid #f1f5f9;">
+                        <td style="padding:10px; font-weight:700;">📄 PDF <span style="font-size:10.5px; color:#64748b;">(Entrega 2)</span></td>
+                        <td style="padding:10px;">
+                            <select id="ia-rt-pdf-prov" class="form-control">
+                                <option value="simulado">Simulado (sem chave)</option>
+                                <option value="gemini">Google Gemini</option>
+                                <option value="openai">OpenAI (GPT)</option>
+                                <option value="claude">Anthropic (Claude)</option>
+                            </select>
+                        </td>
+                        <td style="padding:10px;"><input type="text" id="ia-rt-pdf-mod" list="ai-model-suggestions" class="form-control" placeholder="gemini-2.5-flash"></td>
+                        <td style="padding:10px; font-size:11.5px; color:#64748b;">Leitura nativa de pedidos em PDF.</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; font-weight:700;">🎤 Áudio <span style="font-size:10.5px; color:#64748b;">(Entrega 3)</span></td>
+                        <td style="padding:10px;">
+                            <select id="ia-rt-audio-prov" class="form-control">
+                                <option value="simulado">Simulado (sem chave)</option>
+                                <option value="gemini">Google Gemini</option>
+                                <option value="openai">OpenAI (GPT/Whisper)</option>
+                            </select>
+                        </td>
+                        <td style="padding:10px;"><input type="text" id="ia-rt-audio-mod" list="ai-model-suggestions" class="form-control" placeholder="gemini-2.5-flash"></td>
+                        <td style="padding:10px; font-size:11.5px; color:#92400e;">Claude não aceita áudio bruto diretamente.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <h5 style="margin:0 0 10px; font-size:13.5px; color:#0f172a;">Chaves de API (armazenadas criptografadas — preencha apenas as que usar)</h5>
+        <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; margin-bottom:16px;">
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <strong style="font-size:12.5px;">Google Gemini</strong>
+                    <span id="ia-key-status-gemini" style="font-size:10.5px; font-weight:700; color:#64748b;">—</span>
+                </div>
+                <input type="password" id="ia-key-gemini" class="form-control" placeholder="Cole nova API Key para alterar" style="font-size:12px; margin-bottom:8px;">
+                <button type="button" class="btn btn-outline" style="width:100%; font-size:12px; padding:5px;" onclick="testAiProvider('gemini')">🔌 Testar Gemini</button>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <strong style="font-size:12.5px;">OpenAI (GPT)</strong>
+                    <span id="ia-key-status-openai" style="font-size:10.5px; font-weight:700; color:#64748b;">—</span>
+                </div>
+                <input type="password" id="ia-key-openai" class="form-control" placeholder="Cole nova API Key para alterar" style="font-size:12px; margin-bottom:8px;">
+                <button type="button" class="btn btn-outline" style="width:100%; font-size:12px; padding:5px;" onclick="testAiProvider('openai')">🔌 Testar OpenAI</button>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <strong style="font-size:12.5px;">Anthropic (Claude)</strong>
+                    <span id="ia-key-status-claude" style="font-size:10.5px; font-weight:700; color:#64748b;">—</span>
+                </div>
+                <input type="password" id="ia-key-claude" class="form-control" placeholder="Cole nova API Key para alterar" style="font-size:12px; margin-bottom:8px;">
+                <button type="button" class="btn btn-outline" style="width:100%; font-size:12px; padding:5px;" onclick="testAiProvider('claude')">🔌 Testar Claude</button>
+            </div>
+        </div>
+
+        <button type="button" id="btn-save-ia-cfg" class="btn btn-primary" onclick="saveAiAssistantSettings()" style="font-weight:700;">
+            Salvar Configurações de IA
+        </button>
+    </div>
+</div>
+
 <!-- Container for any custom/dynamic unknown parameters -->
 <div id="tab-content-outros" class="tab-content-panel" style="display: none;">
     <div id="dynamic-other-params"></div>
@@ -824,6 +973,7 @@
     document.addEventListener("DOMContentLoaded", () => {
         loadParameters();
         loadPrecadastroTermsAndSettings();
+        loadAiAssistantSettings();
     });
 
     // Switch between the 4 thematic sections
@@ -1422,6 +1572,98 @@
             }
         } finally {
             btn.disabled = false;
+        }
+    }
+
+    async function loadAiAssistantSettings() {
+        try {
+            const res = await fetch("{{ url('/api/v1/assistente-ia/configuracoes') }}");
+            if (!res.ok) return;
+            const json = await res.json();
+            if (!json.success || !json.data) return;
+            const d = json.data;
+            document.getElementById('ia-cfg-ativo').value = d.ativo ? '1' : '0';
+            document.getElementById('ia-cfg-limite').value = d.limite_diario_usuario || 60;
+            ['texto', 'foto', 'pdf', 'audio'].forEach(tipo => {
+                const rt = d.roteamento?.[tipo] || {};
+                const provEl = document.getElementById(`ia-rt-${tipo}-prov`);
+                const modEl = document.getElementById(`ia-rt-${tipo}-mod`);
+                if (provEl && rt.provedor) provEl.value = rt.provedor;
+                if (modEl && rt.modelo) modEl.value = rt.modelo;
+            });
+            ['gemini', 'openai', 'claude'].forEach(p => {
+                const st = document.getElementById(`ia-key-status-${p}`);
+                if (st) {
+                    const ok = Boolean(d.chaves_configuradas?.[p]);
+                    st.innerText = ok ? 'Configurada' : 'Não configurada';
+                    st.style.color = ok ? '#059669' : '#94a3b8';
+                }
+            });
+        } catch (e) {}
+    }
+
+    async function saveAiAssistantSettings() {
+        const btn = document.getElementById('btn-save-ia-cfg');
+        btn.disabled = true;
+        try {
+            const payload = {
+                ativo: document.getElementById('ia-cfg-ativo').value === '1',
+                limite_diario_usuario: parseInt(document.getElementById('ia-cfg-limite').value, 10) || 60,
+                roteamento: {
+                    texto: { provedor: document.getElementById('ia-rt-texto-prov').value, modelo: document.getElementById('ia-rt-texto-mod').value.trim() || 'gemini-2.5-flash' },
+                    foto: { provedor: document.getElementById('ia-rt-foto-prov').value, modelo: document.getElementById('ia-rt-foto-mod').value.trim() || 'gemini-2.5-flash' },
+                    pdf: { provedor: document.getElementById('ia-rt-pdf-prov').value, modelo: document.getElementById('ia-rt-pdf-mod').value.trim() || 'gemini-2.5-flash' },
+                    audio: { provedor: document.getElementById('ia-rt-audio-prov').value, modelo: document.getElementById('ia-rt-audio-mod').value.trim() || 'gemini-2.5-flash' },
+                },
+                chaves: {
+                    gemini: document.getElementById('ia-key-gemini').value.trim(),
+                    openai: document.getElementById('ia-key-openai').value.trim(),
+                    claude: document.getElementById('ia-key-claude').value.trim(),
+                }
+            };
+            const res = await fetch("{{ url('/api/v1/assistente-ia/configuracoes') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            showToast(json.message || 'Configurações salvas.', json.success ? 'success' : 'error');
+            if (json.success) {
+                ['gemini', 'openai', 'claude'].forEach(p => {
+                    document.getElementById(`ia-key-${p}`).value = '';
+                });
+                loadAiAssistantSettings();
+            }
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function testAiProvider(provedor) {
+        const keyInput = document.getElementById(`ia-key-${provedor}`);
+        const modDefault = provedor === 'gemini' ? 'gemini-2.5-flash' : (provedor === 'openai' ? 'gpt-4o-mini' : 'claude-sonnet-4-5');
+        try {
+            const res = await fetch("{{ url('/api/v1/assistente-ia/testar-provedor') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                },
+                body: JSON.stringify({
+                    provedor,
+                    modelo: modDefault,
+                    api_key: keyInput ? keyInput.value.trim() : ''
+                })
+            });
+            const json = await res.json();
+            showToast(json.message || 'Teste finalizado.', json.success ? 'success' : 'error');
+        } catch (e) {
+            showToast('Erro de conexão ao testar provedor.', 'error');
         }
     }
 </script>

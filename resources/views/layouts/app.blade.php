@@ -355,6 +355,14 @@
                                 <span class="sidebar-text">Pré-Cadastros</span>
                             </a>
                         </li>
+                        @if(auth()->user()->podeUsarAssistenteIa() && filter_var(\App\Models\ParametroSistema::getVal('ASSISTENTE_IA_ATIVO', true), FILTER_VALIDATE_BOOLEAN))
+                        <li>
+                            <a href="{{ url('/cotacoes/assistente') }}" class="sidebar-link {{ request()->is('cotacoes/assistente*') ? 'active' : '' }}">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
+                                <span class="sidebar-text">Assistente de IA</span>
+                            </a>
+                        </li>
+                        @endif
                     @endif
                     <!-- SEÇÃO: CADASTROS -->
                     @if(auth()->user()->isAdministrador() || auth()->user()->isDiretor() || auth()->user()->isSuporte() || auth()->user()->podeAprovarCadastro())

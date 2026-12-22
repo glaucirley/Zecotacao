@@ -26,6 +26,7 @@ class User extends Authenticatable
         'permissoes_dashboard',
         'acesso_chat',
         'pode_aprovar_cadastro',
+        'pode_usar_assistente_ia',
     ];
 
     protected $hidden = [
@@ -42,6 +43,7 @@ class User extends Authenticatable
             'permissoes_dashboard' => 'array',
             'acesso_chat' => 'boolean',
             'pode_aprovar_cadastro' => 'boolean',
+            'pode_usar_assistente_ia' => 'boolean',
         ];
     }
 
@@ -113,6 +115,11 @@ class User extends Authenticatable
     public function podeAprovarCadastro(): bool
     {
         return (bool) $this->pode_aprovar_cadastro;
+    }
+
+    public function podeUsarAssistenteIa(): bool
+    {
+        return (bool) $this->pode_usar_assistente_ia;
     }
 
     /**

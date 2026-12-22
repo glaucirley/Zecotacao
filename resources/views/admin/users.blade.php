@@ -227,6 +227,10 @@
                     <input type="checkbox" id="user-pode-aprovar-cadastro" value="1">
                     Pode Aprovar Pré-cadastros de Parceiros (Governança)
                 </label>
+                <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; cursor:pointer; color: var(--color-text);">
+                    <input type="checkbox" id="user-pode-usar-assistente-ia" value="1">
+                    Usa Assistente de IA na tela da cotação (Fase de testes)
+                </label>
             </div>
 
             <div style="margin-bottom: 24px; padding: 15px; border: 1px solid var(--color-border); border-radius: 12px; background-color: #f8fafc;">
@@ -483,6 +487,9 @@
             const aprovaCadBadge = u.pode_aprovar_cadastro
                 ? `<div style="margin-top:4px;"><span style="display:inline-block; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; background:#fef3c7; color:#92400e;">Aprova Parceiros</span></div>`
                 : '';
+            const usaIaBadge = u.pode_usar_assistente_ia
+                ? `<div style="margin-top:4px;"><span style="display:inline-block; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; background:#d1fae5; color:#065f46;">✨ IA</span></div>`
+                : '';
 
             body.innerHTML += `
                 <tr>
@@ -490,7 +497,7 @@
                         <strong>${nameEscaped}</strong><br>
                         <span style="font-size:12px; color:var(--color-text-muted);">${emailEscaped}</span>
                     </td>
-                    <td><span class="user-role-label" style="${roleStyle}">${roleLabel}</span>${aprovaCadBadge}</td>
+                    <td><span class="user-role-label" style="${roleStyle}">${roleLabel}</span>${aprovaCadBadge}${usaIaBadge}</td>
                     <td><strong>${codeEscaped}</strong></td>
                     <td>${teamEscaped}</td>
                     <td><strong>${limitText}</strong></td>
@@ -820,6 +827,7 @@
         document.getElementById("user-ativo").value = user.ativo ? "1" : "0";
         document.getElementById("user-acesso-chat").checked = !!user.acesso_chat;
         document.getElementById("user-pode-aprovar-cadastro").checked = !!user.pode_aprovar_cadastro;
+        document.getElementById("user-pode-usar-assistente-ia").checked = !!user.pode_usar_assistente_ia;
         const tipoVendInput = document.getElementById("user-tipo-vendedor");
         if (tipoVendInput) tipoVendInput.value = user.tipo_vendedor || "externo";
 
@@ -858,6 +866,7 @@
             ativo: document.getElementById("user-ativo").value === "1",
             acesso_chat: document.getElementById("user-acesso-chat").checked,
             pode_aprovar_cadastro: document.getElementById("user-pode-aprovar-cadastro").checked,
+            pode_usar_assistente_ia: document.getElementById("user-pode-usar-assistente-ia").checked,
             permissoes_dashboard: {
                 ver_kpis: document.getElementById("user-perm-kpis").checked,
                 ver_evolucao_temporal: document.getElementById("user-perm-timeline").checked,
