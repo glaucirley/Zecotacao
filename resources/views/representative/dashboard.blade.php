@@ -3869,5 +3869,6 @@
             }
         });
     </script>
+    @include('partials.ai-assistant-widget')
 </body>
 </html>

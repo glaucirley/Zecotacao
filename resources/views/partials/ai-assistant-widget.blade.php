@@ -80,6 +80,10 @@
     #aiw-launcher.aiw-raised {
         bottom: 92px;
     }
+    #aiw-launcher.aiw-rep-dashboard {
+        bottom: 146px;
+        right: max(16px, calc(50vw - 224px));
+    }
     #aiw-popover {
         position: fixed;
         right: 22px;
@@ -786,14 +790,15 @@
 </style>
 
 @php
+    $aiwIsRepDashboard = request()->is('painel-representante*');
     $aiwRaised = request()->is('cotacoes/id/*')
         || request()->is('cotacoes/token/*')
         || request()->is('r/*')
-        || request()->is('painel-representante*');
+        || $aiwIsRepDashboard;
 @endphp
 
 <!-- Floating Launcher Button -->
-<button type="button" id="aiw-launcher" class="{{ $aiwRaised ? 'aiw-raised' : '' }}" onclick="ZeAiWidget.toggle()" aria-label="Abrir Zé IA">
+<button type="button" id="aiw-launcher" class="{{ $aiwRaised ? 'aiw-raised' : '' }} {{ $aiwIsRepDashboard ? 'aiw-rep-dashboard' : '' }}" onclick="ZeAiWidget.toggle()" aria-label="Abrir Zé IA">
     <span class="aiw-launcher-icon">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/>
