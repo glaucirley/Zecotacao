@@ -15,36 +15,66 @@
         z-index: 9400;
         display: inline-flex;
         align-items: center;
-        gap: 8px;
-        padding: 13px 22px;
-        border: none;
-        border-radius: 999px;
-        background: linear-gradient(135deg, #0b1526 0%, #1d4ed8 100%);
+        gap: 10px;
+        padding: 9px 15px 9px 10px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        border-radius: 16px;
+        background: linear-gradient(135deg, #065f46 0%, #10b981 100%);
         color: #ffffff;
         font-family: inherit;
-        font-size: 14px;
-        font-weight: 700;
-        letter-spacing: 0.01em;
+        text-align: left;
         cursor: pointer;
-        box-shadow: 0 12px 28px rgba(11, 21, 38, 0.34), 0 4px 10px rgba(29, 78, 216, 0.25);
-        transition: transform 0.16s ease, box-shadow 0.16s ease;
+        box-shadow: 0 12px 28px rgba(6, 95, 70, 0.36), 0 4px 10px rgba(16, 185, 129, 0.24);
+        transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
     }
     #aiw-launcher:hover {
         transform: translateY(-2px);
-        box-shadow: 0 16px 32px rgba(11, 21, 38, 0.4), 0 6px 14px rgba(29, 78, 216, 0.3);
+        filter: brightness(1.04);
+        box-shadow: 0 16px 34px rgba(6, 95, 70, 0.44), 0 6px 14px rgba(16, 185, 129, 0.3);
+    }
+    .aiw-launcher-icon {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.18);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .aiw-launcher-copy {
+        display: flex;
+        flex-direction: column;
+        line-height: 1.15;
+    }
+    .aiw-launcher-title {
+        font-size: 13.5px;
+        font-weight: 800;
+        letter-spacing: 0.01em;
+    }
+    .aiw-launcher-sub {
+        font-size: 10.5px;
+        font-weight: 600;
+        color: rgba(255, 255, 255, 0.85);
+        margin-top: 2px;
     }
     #aiw-launcher-badge {
         display: none;
-        min-width: 20px;
-        height: 20px;
+        position: absolute;
+        top: -7px;
+        right: -7px;
+        min-width: 22px;
+        height: 22px;
         padding: 0 6px;
         border-radius: 999px;
-        background: #10b981;
-        color: #ffffff;
+        background: #0b1526;
+        border: 2px solid #ffffff;
+        color: #fbbf24;
         font-size: 11px;
         font-weight: 800;
         align-items: center;
         justify-content: center;
+        box-shadow: 0 4px 10px rgba(11, 21, 38, 0.28);
     }
 
     #aiw-popover {
@@ -710,8 +740,17 @@
         #aiw-launcher {
             right: 14px;
             bottom: 146px;
-            padding: 11px 16px;
-            font-size: 13px;
+            padding: 8px 12px 8px 8px;
+            border-radius: 14px;
+            gap: 8px;
+        }
+        .aiw-launcher-icon {
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+        }
+        .aiw-launcher-sub {
+            display: none;
         }
         #aiw-popover {
             left: 8px;
@@ -739,9 +778,17 @@
     }
 </style>
 
-<!-- Floating Launcher Pill -->
-<button type="button" id="aiw-launcher" onclick="ZeAiWidget.toggle()" aria-label="Abrir Assistente IA">
-    <span>Assistente IA</span>
+<!-- Floating Launcher Button -->
+<button type="button" id="aiw-launcher" onclick="ZeAiWidget.toggle()" aria-label="Abrir Zé IA">
+    <span class="aiw-launcher-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/>
+        </svg>
+    </span>
+    <span class="aiw-launcher-copy">
+        <span class="aiw-launcher-title">Zé IA</span>
+        <span class="aiw-launcher-sub">Cotar rápido</span>
+    </span>
     <span id="aiw-launcher-badge">0</span>
 </button>
 
