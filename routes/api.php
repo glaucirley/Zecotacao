@@ -140,7 +140,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/precadastros/{id}/devolver', [PartnerPreRegistrationController::class, 'devolver']);
             Route::post('/precadastros/{id}/recusar', [PartnerPreRegistrationController::class, 'recusar']);
 
-            // 15. Embedded AI Quote Assistant (Homologação - Entrega 1)
+            // 15. Embedded AI Quote Assistant (Homologação - Entregas 1 e 2)
             Route::get('/assistente-ia/configuracoes', [AiQuoteAssistantController::class, 'getConfig']);
             Route::post('/assistente-ia/configuracoes', [AiQuoteAssistantController::class, 'saveConfig']);
             Route::post('/assistente-ia/testar-provedor', [AiQuoteAssistantController::class, 'testProvider']);
@@ -150,6 +150,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/assistente-ia/sessoes/{id}', [AiQuoteAssistantController::class, 'showSession']);
             Route::post('/assistente-ia/sessoes/{id}/descartar', [AiQuoteAssistantController::class, 'discardSession']);
             Route::post('/assistente-ia/sessoes/{id}/mensagens', [AiQuoteAssistantController::class, 'sendMessage']);
+            Route::get('/assistente-ia/mensagens/{msgId}/anexo', [AiQuoteAssistantController::class, 'downloadAttachment']);
             Route::patch('/assistente-ia/sessoes/{id}/itens/{itemUid}', [AiQuoteAssistantController::class, 'updateItem']);
             Route::delete('/assistente-ia/sessoes/{id}/itens/{itemUid}', [AiQuoteAssistantController::class, 'removeItem']);
             Route::post('/assistente-ia/sessoes/{id}/salvar-cotacao', [AiQuoteAssistantController::class, 'saveQuote']);

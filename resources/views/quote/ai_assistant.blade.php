@@ -205,6 +205,86 @@
         padding: 4px 8px;
         cursor: not-allowed;
     }
+    .ai-attach-btn {
+        font-size: 11.5px;
+        font-weight: 700;
+        color: #0f2d5e;
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        border-radius: 6px;
+        padding: 5px 10px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        transition: all 0.14s ease;
+    }
+    .ai-attach-btn:hover:not(:disabled) {
+        background: #dbeafe;
+        border-color: #60a5fa;
+    }
+    .ai-attach-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+    }
+    #ai-attachment-preview {
+        display: none;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        background: #f8fafc;
+    }
+    #ai-attachment-preview.show {
+        display: flex;
+    }
+    .ai-attach-thumb {
+        width: 44px;
+        height: 44px;
+        border-radius: 7px;
+        object-fit: cover;
+        border: 1px solid #cbd5e1;
+        flex-shrink: 0;
+    }
+    .ai-attach-pdf-icon {
+        width: 44px;
+        height: 44px;
+        border-radius: 7px;
+        background: #fee2e2;
+        color: #b91c1c;
+        border: 1px solid #fecaca;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11.5px;
+        font-weight: 800;
+        flex-shrink: 0;
+    }
+    .ai-msg-media-img {
+        display: block;
+        max-width: 240px;
+        max-height: 180px;
+        border-radius: 8px;
+        border: 1px solid rgba(255,255,255,0.22);
+        object-fit: cover;
+    }
+    .ai-msg-media-pdf {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 11px;
+        border-radius: 8px;
+        background: rgba(255,255,255,0.16);
+        border: 1px solid rgba(255,255,255,0.28);
+        color: #ffffff;
+        text-decoration: none;
+        font-size: 12px;
+        font-weight: 700;
+    }
+    .ai-msg-media-pdf:hover {
+        background: rgba(255,255,255,0.26);
+    }
     .ai-items-body {
         flex: 1;
         overflow-y: auto;
@@ -338,13 +418,17 @@
             </div>
 
             <div class="ai-composer">
+                <div id="ai-attachment-preview"></div>
                 <textarea id="ai-message-input" class="form-control" rows="3" disabled
                           placeholder="Selecione um cliente acima para iniciar..."
                           onkeydown="if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendAiMessage(); }"
                           style="resize:vertical; font-size:13px;"></textarea>
                 <div class="ai-composer-tools">
-                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                        <span class="ai-disabled-tool" title="Disponível na Entrega 2">📷 Foto / PDF (em breve)</span>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                        <input type="file" id="ai-file-input" accept="image/jpeg,image/png,image/webp,application/pdf" style="display:none">
+                        <button type="button" id="btn-ai-attach" class="ai-attach-btn" disabled onclick="triggerAiAttach()" title="Anexar foto (JPG/PNG/WEBP) ou PDF até 10 MB — ou cole print com Ctrl+V">
+                            📎 Foto / PDF
+                        </button>
                         <span class="ai-disabled-tool" title="Disponível na Entrega 3">🎤 Áudio (em breve)</span>
                     </div>
                     <button type="button" id="btn-ai-send" class="btn btn-primary" onclick="sendAiMessage()" disabled
@@ -431,6 +515,129 @@
     let aiClientTimer = null;
     let aiManualProdTimer = null;
     let aiManualTargetUid = null;
+    let aiPendingFile = null;
+    let aiPendingPreviewUrl = null;
+    const AI_MAX_FILE_BYTES = 10 * 1024 * 1024;
+    const AI_ALLOWED_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+
+    function aiFormatBytes(bytes) {
+        if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function clearAiAttachment() {
+        if (aiPendingPreviewUrl) {
+            URL.revokeObjectURL(aiPendingPreviewUrl);
+            aiPendingPreviewUrl = null;
+        }
+        aiPendingFile = null;
+        const inp = document.getElementById('ai-file-input');
+        if (inp) inp.value = '';
+        const bar = document.getElementById('ai-attachment-preview');
+        if (bar) {
+            bar.classList.remove('show');
+            bar.innerHTML = '';
+        }
+    }
+
+    function triggerAiAttach() {
+        if (!aiSession) {
+            aiToast('Selecione um cliente antes de anexar foto ou PDF.', 'warning');
+            return;
+        }
+        document.getElementById('ai-file-input')?.click();
+    }
+
+    async function aiCompressImageIfNeeded(file) {
+        if (!file.type.startsWith('image/')) return file;
+        const needsResize = file.size > 1.5 * 1024 * 1024;
+
+        return new Promise((resolve) => {
+            const img = new Image();
+            const objUrl = URL.createObjectURL(file);
+            img.onload = () => {
+                URL.revokeObjectURL(objUrl);
+                const maxDim = 1600;
+                const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+                if (scale >= 1 && !needsResize) {
+                    resolve(file);
+                    return;
+                }
+                try {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.round(img.width * scale));
+                    canvas.height = Math.max(1, Math.round(img.height * scale));
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    canvas.toBlob((blob) => {
+                        if (blob && blob.size > 0 && blob.size < file.size) {
+                            const baseName = (file.name || 'foto').replace(/\.[^.]+$/, '');
+                            resolve(new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' }));
+                        } else {
+                            resolve(file);
+                        }
+                    }, 'image/jpeg', 0.82);
+                } catch (err) {
+                    resolve(file);
+                }
+            };
+            img.onerror = () => {
+                URL.revokeObjectURL(objUrl);
+                resolve(file);
+            };
+            img.src = objUrl;
+        });
+    }
+
+    async function handleAiSelectedFile(rawFile) {
+        if (!rawFile) return;
+        const mime = String(rawFile.type || '').toLowerCase();
+        if (!AI_ALLOWED_MIMES.includes(mime)) {
+            aiToast('Formato não permitido. Envie apenas JPG, PNG, WEBP ou PDF.', 'warning');
+            return;
+        }
+        if (rawFile.size > AI_MAX_FILE_BYTES) {
+            aiToast('O arquivo ultrapassa o limite máximo de 10 MB.', 'warning');
+            return;
+        }
+        const processed = mime.startsWith('image/') ? await aiCompressImageIfNeeded(rawFile) : rawFile;
+        if (processed.size > AI_MAX_FILE_BYTES) {
+            aiToast('O arquivo comprimido ainda ultrapassa 10 MB.', 'warning');
+            return;
+        }
+        clearAiAttachment();
+        aiPendingFile = processed;
+        const bar = document.getElementById('ai-attachment-preview');
+        if (!bar) return;
+
+        if (processed.type === 'application/pdf') {
+            bar.innerHTML = `
+                <div class="ai-attach-pdf-icon">PDF</div>
+                <div style="flex:1; min-width:0;">
+                    <div style="font-size:12.5px; font-weight:700; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${aiEscape(processed.name || 'documento.pdf')}</div>
+                    <div style="font-size:11px; color:#64748b;">${aiFormatBytes(processed.size)} · Pronto para enviar (legenda opcional)</div>
+                </div>
+                <button type="button" onclick="clearAiAttachment()" style="border:none; background:#e2e8f0; color:#334155; width:26px; height:26px; border-radius:999px; cursor:pointer; font-size:15px;">&times;</button>
+            `;
+        } else {
+            aiPendingPreviewUrl = URL.createObjectURL(processed);
+            const note = processed.size < rawFile.size ? ` (otimizada de ${aiFormatBytes(rawFile.size)})` : '';
+            bar.innerHTML = `
+                <img src="${aiPendingPreviewUrl}" alt="Prévia" class="ai-attach-thumb">
+                <div style="flex:1; min-width:0;">
+                    <div style="font-size:12.5px; font-weight:700; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${aiEscape(processed.name || 'imagem.jpg')}</div>
+                    <div style="font-size:11px; color:#64748b;">${aiFormatBytes(processed.size)}${note} · Legenda opcional</div>
+                </div>
+                <button type="button" onclick="clearAiAttachment()" style="border:none; background:#e2e8f0; color:#334155; width:26px; height:26px; border-radius:999px; cursor:pointer; font-size:15px;">&times;</button>
+            `;
+        }
+        bar.classList.add('show');
+        if (aiSession) document.getElementById('btn-ai-send').disabled = false;
+        document.getElementById('ai-message-input')?.focus();
+    }
 
     function aiEscape(str) {
         return String(str ?? '')
@@ -461,6 +668,32 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         loadAiMeta();
+
+        const fileInput = document.getElementById('ai-file-input');
+        if (fileInput) {
+            fileInput.addEventListener('change', () => {
+                const f = fileInput.files && fileInput.files[0];
+                if (f) handleAiSelectedFile(f);
+            });
+        }
+
+        const msgInput = document.getElementById('ai-message-input');
+        if (msgInput) {
+            msgInput.addEventListener('paste', (e) => {
+                const items = e.clipboardData?.items;
+                if (!items || !aiSession) return;
+                for (let i = 0; i < items.length; i++) {
+                    if (items[i].type && items[i].type.startsWith('image/')) {
+                        const file = items[i].getAsFile();
+                        if (file) {
+                            e.preventDefault();
+                            handleAiSelectedFile(new File([file], `print-${Date.now()}.png`, { type: file.type }));
+                            break;
+                        }
+                    }
+                }
+            });
+        }
     });
 
     async function loadAiMeta() {
@@ -473,11 +706,14 @@
             }
             aiMeta = json.data;
             const badge = document.getElementById('ai-model-badge');
+            const rt = aiMeta.roteamento || {};
             const prov = aiMeta.provedor_texto || 'simulado';
+            const lbl = (t) => {
+                const p = rt[t]?.provedor || 'simulado';
+                return p === 'simulado' ? 'Simulado' : p.toUpperCase();
+            };
             badge.className = `ai-model-pill ${prov}`;
-            badge.innerText = prov === 'simulado'
-                ? '⚡ Texto: Modo Simulado'
-                : `✨ Texto: ${prov.toUpperCase()} (${aiMeta.modelo_texto})`;
+            badge.innerText = `✨ Texto: ${lbl('texto')} · Foto: ${lbl('foto')} · PDF: ${lbl('pdf')}`;
 
             document.getElementById('ai-usage-badge').innerText = `Uso hoje: ${aiMeta.usadas_hoje}/${aiMeta.limite_diario}`;
 
@@ -562,8 +798,9 @@
 
             const msgInput = document.getElementById('ai-message-input');
             msgInput.disabled = false;
-            msgInput.placeholder = 'Ex.: 5 aerocid prata 500ml\n10 mata bicheira\n2 produto 88001 (Enter para enviar, Shift+Enter para nova linha)';
+            msgInput.placeholder = 'Ex.: 5 aerocid prata 500ml — ou cole um print (Ctrl+V) / anexe foto ou PDF';
             document.getElementById('btn-ai-send').disabled = false;
+            document.getElementById('btn-ai-attach').disabled = false;
             msgInput.focus();
 
             renderSession();
@@ -574,6 +811,7 @@
 
     function resetClientAndSession() {
         aiSession = null;
+        clearAiAttachment();
         document.getElementById('ai-client-search').style.display = 'block';
         document.getElementById('ai-client-search').value = '';
         document.getElementById('ai-selected-client-bar').style.display = 'none';
@@ -582,6 +820,7 @@
         msgInput.disabled = true;
         msgInput.placeholder = 'Selecione um cliente acima para iniciar...';
         document.getElementById('btn-ai-send').disabled = true;
+        document.getElementById('btn-ai-attach').disabled = true;
         document.getElementById('btn-ai-save-quote').disabled = true;
         document.getElementById('ai-chat-messages').innerHTML = `
             <div class="ai-bubble assistant">
@@ -619,19 +858,37 @@
         }
         const input = document.getElementById('ai-message-input');
         const texto = input.value.trim();
-        if (texto.length < 2) return;
+        const fileToSend = aiPendingFile;
+        if (!fileToSend && texto.length < 2) return;
 
         const btn = document.getElementById('btn-ai-send');
+        const attachBtn = document.getElementById('btn-ai-attach');
         btn.disabled = true;
-        btn.innerText = '⏳ Processando...';
+        btn.innerText = fileToSend ? '⏳ Lendo anexo...' : '⏳ Processando...';
         input.disabled = true;
+        attachBtn.disabled = true;
 
         try {
-            const res = await fetch(`${AI_API}/assistente-ia/sessoes/${aiSession.id}/mensagens`, {
-                method: 'POST',
-                headers: aiHeaders(),
-                body: JSON.stringify({ texto }),
-            });
+            let res;
+            if (fileToSend) {
+                const fd = new FormData();
+                if (texto !== '') fd.append('texto', texto);
+                fd.append('anexo', fileToSend, fileToSend.name || 'anexo');
+                res = await fetch(`${AI_API}/assistente-ia/sessoes/${aiSession.id}/mensagens`, {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': AI_CSRF,
+                    },
+                    body: fd,
+                });
+            } else {
+                res = await fetch(`${AI_API}/assistente-ia/sessoes/${aiSession.id}/mensagens`, {
+                    method: 'POST',
+                    headers: aiHeaders(),
+                    body: JSON.stringify({ texto }),
+                });
+            }
             const json = await res.json();
             if (json.data) {
                 aiSession = json.data;
@@ -639,6 +896,7 @@
             }
             if (res.ok && json.success) {
                 input.value = '';
+                clearAiAttachment();
                 loadAiMeta();
             } else {
                 aiToast(json.message || 'Erro ao processar mensagem.', 'error');
@@ -649,6 +907,7 @@
             btn.disabled = false;
             btn.innerText = 'Enviar ➤';
             input.disabled = false;
+            attachBtn.disabled = false;
             input.focus();
         }
     }
@@ -663,9 +922,22 @@
                 metaParts.push(`${m.provedor} / ${m.modelo}`);
                 if (m.latencia_ms) metaParts.push(`${m.latencia_ms}ms`);
             }
+            let mediaHtml = '';
+            const rawText = String(m.conteudo_texto || '');
+            const isAutoLabel = /^(?:PDF|Foto)\s+enviad[oa]:/u.test(rawText);
+            if (m.anexo_url) {
+                if (m.anexo_mime === 'application/pdf') {
+                    mediaHtml = `<a href="${aiEscape(m.anexo_url)}" target="_blank" rel="noopener" class="ai-msg-media-pdf">📄 Abrir PDF${m.anexo_nome ? ` (${aiEscape(m.anexo_nome)})` : ''}</a>`;
+                } else {
+                    mediaHtml = `<a href="${aiEscape(m.anexo_url)}" target="_blank" rel="noopener"><img src="${aiEscape(m.anexo_url)}" alt="Anexo" class="ai-msg-media-img"></a>`;
+                }
+            }
+            const textHtml = (rawText && !(m.anexo_url && isAutoLabel))
+                ? `<div${mediaHtml ? ' style="margin-top:6px;"' : ''}>${aiEscape(rawText)}</div>`
+                : '';
             return `
                 <div class="ai-bubble ${m.role}">
-                    ${aiEscape(m.conteudo_texto)}
+                    ${mediaHtml}${textHtml}
                     ${metaParts.length ? `<div class="ai-bubble-meta">${aiEscape(metaParts.join(' · '))}</div>` : ''}
                 </div>
             `;

@@ -14,22 +14,81 @@ class MockOrderExtractor implements AiOrderExtractorInterface
     ): array {
         $t0 = microtime(true);
 
-        if ($tipoEntrada !== 'texto') {
+        if ($tipoEntrada === 'audio') {
             return [
                 'success' => false,
                 'provedor' => 'simulado',
                 'modelo' => 'simulado-local',
                 'acao' => 'adicionar',
-                'resumo_assistente' => 'O modo simulado interpreta pedidos em texto. As entradas de Foto/PDF e Áudio serão ativadas nas Entregas 2 e 3.',
+                'resumo_assistente' => 'O modo simulado interpreta texto, foto e PDF (demonstração). A entrada de Áudio será ativada na Entrega 3.',
                 'itens' => [],
                 'tokens_in' => 0,
                 'tokens_out' => 0,
                 'latencia_ms' => (int) round((microtime(true) - $t0) * 1000),
                 'raw_json' => null,
-                'error' => 'Entrada não suportada no modo simulado na Entrega 1.',
+                'error' => 'Entrada de áudio não suportada na Entrega 2.',
             ];
         }
 
+        $usedDemoFallback = false;
+        if (in_array($tipoEntrada, ['foto', 'pdf'], true)) {
+            $parsed = trim($texto) !== '' ? $this->parseTextLines($texto) : ['itens' => [], 'acao' => 'adicionar'];
+            if (!empty($parsed['itens'])) {
+                $itens = $parsed['itens'];
+                $acaoGeral = $parsed['acao'];
+            } else {
+                $usedDemoFallback = true;
+                $demoText = $tipoEntrada === 'pdf'
+                    ? "4 seringa\n6 thuya 100ml\n10 vacina aftosa"
+                    : "3 aerocid prata 500ml\n5 mata bicheira\n2 cod 88001";
+                $demoParsed = $this->parseTextLines($demoText);
+                $itens = $demoParsed['itens'];
+                $acaoGeral = $demoParsed['acao'];
+            }
+        } else {
+            $parsed = $this->parseTextLines($texto);
+            $itens = $parsed['itens'];
+            $acaoGeral = $parsed['acao'];
+        }
+
+        $count = count($itens);
+        if ($tipoEntrada === 'foto') {
+            $nome = !empty($anexo['nome_original']) ? $anexo['nome_original'] : 'imagem enviada';
+            $resumo = $usedDemoFallback
+                ? "Modo simulado (Foto: {$nome}): extraí {$count} itens de demonstração para validar o fluxo. Quando a chave da API (Gemini/OpenAI/Claude) for ativada em Parâmetros > Assistente de IA, a leitura real da foto será feita automaticamente."
+                : "Modo simulado (Foto: {$nome}): interpretei {$count} " . ($count === 1 ? 'item' : 'itens') . " a partir da legenda enviada.";
+        } elseif ($tipoEntrada === 'pdf') {
+            $nome = !empty($anexo['nome_original']) ? $anexo['nome_original'] : 'PDF enviado';
+            $resumo = $usedDemoFallback
+                ? "Modo simulado (PDF: {$nome}): extraí {$count} itens de demonstração para validar o fluxo. Quando a chave da API (Gemini/OpenAI/Claude) for ativada em Parâmetros > Assistente de IA, a leitura real do PDF será feita automaticamente."
+                : "Modo simulado (PDF: {$nome}): interpretei {$count} " . ($count === 1 ? 'item' : 'itens') . " a partir da legenda enviada.";
+        } else {
+            $resumo = $count > 0
+                ? "Modo simulado: interpretei {$count} " . ($count === 1 ? 'item' : 'itens') . " do texto enviado. Confira as correspondências do catálogo ao lado."
+                : 'Não consegui identificar itens de produto nesta mensagem. Tente enviar um item por linha (ex.: "5 aerocid prata 500ml").';
+        }
+
+        return [
+            'success' => true,
+            'provedor' => 'simulado',
+            'modelo' => 'simulado-local',
+            'acao' => $acaoGeral,
+            'resumo_assistente' => $resumo,
+            'itens' => $itens,
+            'tokens_in' => 0,
+            'tokens_out' => 0,
+            'latencia_ms' => max(1, (int) round((microtime(true) - $t0) * 1000)),
+            'raw_json' => [
+                'acao' => $acaoGeral,
+                'resumo_assistente' => $resumo,
+                'itens' => $itens,
+            ],
+            'error' => null,
+        ];
+    }
+
+    private function parseTextLines(string $texto): array
+    {
         $rawLines = preg_split('/[\r\n;]+/', trim($texto)) ?: [];
         $itens = [];
         $acaoGeral = 'adicionar';
@@ -124,27 +183,9 @@ class MockOrderExtractor implements AiOrderExtractorInterface
             ];
         }
 
-        $count = count($itens);
-        $resumo = $count > 0
-            ? "Modo simulado: interpretei {$count} " . ($count === 1 ? 'item' : 'itens') . " do texto enviado. Confira as correspondências do catálogo ao lado."
-            : 'Não consegui identificar itens de produto nesta mensagem. Tente enviar um item por linha (ex.: "5 aerocid prata 500ml").';
-
         return [
-            'success' => true,
-            'provedor' => 'simulado',
-            'modelo' => 'simulado-local',
             'acao' => $acaoGeral,
-            'resumo_assistente' => $resumo,
             'itens' => $itens,
-            'tokens_in' => 0,
-            'tokens_out' => 0,
-            'latencia_ms' => max(1, (int) round((microtime(true) - $t0) * 1000)),
-            'raw_json' => [
-                'acao' => $acaoGeral,
-                'resumo_assistente' => $resumo,
-                'itens' => $itens,
-            ],
-            'error' => null,
         ];
     }
 

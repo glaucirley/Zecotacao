@@ -21,8 +21,35 @@ class OpenAiOrderExtractor implements AiOrderExtractorInterface
             return $this->errorResult($modelo, 'API Key da OpenAI não configurada em Parâmetros > Assistente de IA.', $t0);
         }
 
+        $hasMedia = !empty($anexo['base64']) && !empty($anexo['mime']);
+        if ($hasMedia && $tipoEntrada === 'pdf') {
+            $filename = !empty($anexo['nome_original']) ? basename((string) $anexo['nome_original']) : 'pedido.pdf';
+            $userContent = [
+                ['type' => 'text', 'text' => AiOrderPromptBuilder::buildMediaUserPrompt($tipoEntrada, $texto, $contextoAtual)],
+                [
+                    'type' => 'file',
+                    'file' => [
+                        'filename' => $filename,
+                        'file_data' => 'data:application/pdf;base64,' . $anexo['base64'],
+                    ],
+                ],
+            ];
+        } elseif ($hasMedia && $tipoEntrada === 'foto') {
+            $userContent = [
+                ['type' => 'text', 'text' => AiOrderPromptBuilder::buildMediaUserPrompt($tipoEntrada, $texto, $contextoAtual)],
+                [
+                    'type' => 'image_url',
+                    'image_url' => [
+                        'url' => 'data:' . $anexo['mime'] . ';base64,' . $anexo['base64'],
+                    ],
+                ],
+            ];
+        } else {
+            $userContent = AiOrderPromptBuilder::buildUserPrompt($texto, $contextoAtual);
+        }
+
         try {
-            $response = Http::timeout(25)
+            $response = Http::timeout($hasMedia ? 45 : 25)
                 ->withToken($apiKey)
                 ->post('https://api.openai.com/v1/chat/completions', [
                     'model' => $modelo,
@@ -30,7 +57,7 @@ class OpenAiOrderExtractor implements AiOrderExtractorInterface
                     'response_format' => ['type' => 'json_object'],
                     'messages' => [
                         ['role' => 'system', 'content' => AiOrderPromptBuilder::buildSystemPrompt()],
-                        ['role' => 'user', 'content' => AiOrderPromptBuilder::buildUserPrompt($texto, $contextoAtual)],
+                        ['role' => 'user', 'content' => $userContent],
                     ],
                 ]);
 

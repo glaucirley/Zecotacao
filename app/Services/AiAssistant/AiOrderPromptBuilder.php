@@ -57,6 +57,33 @@ PROMPT;
         return implode("\n\n", $partes);
     }
 
+    public static function buildMediaUserPrompt(string $tipoEntrada, string $textoOpcional = '', array $contextoAtual = []): string
+    {
+        $partes = [];
+        if (!empty($contextoAtual)) {
+            $resumoItens = array_map(function ($it) {
+                $cod = $it['produto_selecionado']['codigo_sankhya'] ?? 'S/C';
+                $desc = $it['produto_selecionado']['descricao'] ?? ($it['termo_produto'] ?? '');
+                $qtd = $it['qtd'] ?? 1;
+                return "- [{$cod}] {$desc} (qtd: {$qtd})";
+            }, array_slice($contextoAtual, 0, 30));
+            $partes[] = "Itens atualmente na lista de conferência:\n" . implode("\n", $resumoItens);
+        }
+
+        if (strtolower($tipoEntrada) === 'pdf') {
+            $partes[] = "Analise o documento PDF anexado (tabela de pedido, cotação, orçamento ou lista de compras) e extraia TODOS os itens de produto com suas respectivas quantidades, unidades, medidas, marcas e códigos quando presentes.\nIgnore cabeçalhos, rodapés, CNPJ, endereços, totais financeiros, condições de pagamento e informações fiscais.";
+        } else {
+            $partes[] = "Analise a imagem anexada (foto de lista manuscrita, print de WhatsApp, tabela ou pedido impresso) e extraia TODOS os itens de produto com suas respectivas quantidades, unidades, medidas, marcas e códigos quando presentes.\nIgnore cabeçalhos, rodapés, horários de mensagem, nomes de contato, totais financeiros e informações fiscais. Se algum item manuscrito estiver parcialmente ilegível, transcreva da melhor forma possível em \"termo_produto\" e mantenha \"linha_original\".";
+        }
+
+        $obs = trim($textoOpcional);
+        if ($obs !== '') {
+            $partes[] = "Instrução ou legenda adicional do representante:\n" . $obs;
+        }
+
+        return implode("\n\n", $partes);
+    }
+
     public static function parseJsonResponse(string $rawText): ?array
     {
         $clean = trim($rawText);

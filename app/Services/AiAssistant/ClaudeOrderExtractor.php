@@ -25,8 +25,37 @@ class ClaudeOrderExtractor implements AiOrderExtractorInterface
             return $this->errorResult($modelo, 'API Key da Anthropic (Claude) não configurada em Parâmetros > Assistente de IA.', $t0);
         }
 
+        $hasMedia = !empty($anexo['base64']) && !empty($anexo['mime']);
+        if ($hasMedia && $tipoEntrada === 'pdf') {
+            $userContent = [
+                [
+                    'type' => 'document',
+                    'source' => [
+                        'type' => 'base64',
+                        'media_type' => 'application/pdf',
+                        'data' => $anexo['base64'],
+                    ],
+                ],
+                ['type' => 'text', 'text' => AiOrderPromptBuilder::buildMediaUserPrompt($tipoEntrada, $texto, $contextoAtual)],
+            ];
+        } elseif ($hasMedia && $tipoEntrada === 'foto') {
+            $userContent = [
+                [
+                    'type' => 'image',
+                    'source' => [
+                        'type' => 'base64',
+                        'media_type' => $anexo['mime'],
+                        'data' => $anexo['base64'],
+                    ],
+                ],
+                ['type' => 'text', 'text' => AiOrderPromptBuilder::buildMediaUserPrompt($tipoEntrada, $texto, $contextoAtual)],
+            ];
+        } else {
+            $userContent = AiOrderPromptBuilder::buildUserPrompt($texto, $contextoAtual);
+        }
+
         try {
-            $response = Http::timeout(25)
+            $response = Http::timeout($hasMedia ? 45 : 25)
                 ->withHeaders([
                     'x-api-key' => $apiKey,
                     'anthropic-version' => '2023-06-01',
@@ -37,7 +66,7 @@ class ClaudeOrderExtractor implements AiOrderExtractorInterface
                     'temperature' => 0.1,
                     'system' => AiOrderPromptBuilder::buildSystemPrompt(),
                     'messages' => [
-                        ['role' => 'user', 'content' => AiOrderPromptBuilder::buildUserPrompt($texto, $contextoAtual)],
+                        ['role' => 'user', 'content' => $userContent],
                     ],
                 ]);
 

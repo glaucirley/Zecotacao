@@ -137,7 +137,7 @@ class AiQuoteAssistantController extends Controller
             'sessao_id' => $sessao->id,
             'role' => 'assistant',
             'tipo_entrada' => 'texto',
-            'conteudo_texto' => "Pronto! Cliente selecionado: {$partner->razao_social}. Cole ou digite os itens do pedido (ex.: 1 item por linha) que eu interpreto e confiro catálogo, preço mínimo e disponibilidade para você.",
+            'conteudo_texto' => "Pronto! Cliente selecionado: {$partner->razao_social}. Digite o pedido, cole um print (Ctrl+V) ou anexe uma foto/PDF que eu interpreto e confiro catálogo, preço mínimo e disponibilidade para você.",
             'provedor' => 'sistema',
             'modelo' => 'boas-vindas',
         ]);
@@ -236,14 +236,25 @@ class AiQuoteAssistantController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'texto' => 'required|string|min:2|max:8000',
+            'texto' => 'nullable|string|max:8000',
+            'anexo' => 'nullable|file|max:10240',
         ], [
-            'texto.required' => 'Digite ou cole os itens do pedido.',
-            'texto.min' => 'Informe uma mensagem com pelo menos 2 caracteres.',
+            'anexo.file' => 'O anexo enviado é inválido.',
+            'anexo.max' => 'O arquivo deve ter no máximo 10 MB.',
         ]);
 
         if ($validator->fails()) {
             return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        $texto = trim((string) $request->input('texto', ''));
+        $hasFile = $request->hasFile('anexo');
+
+        if (!$hasFile && mb_strlen($texto, 'UTF-8') < 2) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Digite os itens do pedido (mínimo 2 caracteres) ou anexe uma foto/PDF.',
+            ], 422);
         }
 
         $limiteDiario = max(1, (int) ParametroSistema::getVal('ASSISTENTE_IA_LIMITE_DIARIO_USUARIO', 60));
@@ -259,23 +270,115 @@ class AiQuoteAssistantController extends Controller
             ], 429);
         }
 
-        $texto = trim((string) $request->input('texto'));
+        $tipoEntrada = 'texto';
+        $anexoPath = null;
+        $anexoMime = null;
+        $anexoPayload = null;
+        $conteudoTextoUser = $texto;
+
+        if ($hasFile) {
+            $file = $request->file('anexo');
+            if (!$file || !$file->isValid()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Falha no upload do arquivo. Tente novamente.',
+                ], 422);
+            }
+
+            $realPath = $file->getRealPath();
+            $fileSize = (int) $file->getSize();
+            if (!$realPath || $fileSize <= 0 || $fileSize > 10 * 1024 * 1024) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'O arquivo deve ter entre 1 byte e 10 MB.',
+                ], 422);
+            }
+
+            $finfo = new \finfo(FILEINFO_MIME_TYPE);
+            $detectedMime = strtolower(trim((string) $finfo->file($realPath)));
+
+            $allowedMap = [
+                'image/jpeg' => 'jpg',
+                'image/png' => 'png',
+                'image/webp' => 'webp',
+                'application/pdf' => 'pdf',
+            ];
+
+            if (!isset($allowedMap[$detectedMime])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Formato não permitido. Envie apenas imagem (JPG, PNG, WEBP) ou PDF.',
+                ], 422);
+            }
+
+            $ext = $allowedMap[$detectedMime];
+            $tipoEntrada = $detectedMime === 'application/pdf' ? 'pdf' : 'foto';
+            $rawOrigName = basename((string) $file->getClientOriginalName());
+            $nomeOriginal = preg_replace('/[^\w.\- ()áéíóúâêôãõçÁÉÍÓÚÂÊÔÃÕÇ]/u', '_', $rawOrigName);
+            $nomeOriginal = trim((string) $nomeOriginal) ?: "anexo.{$ext}";
+
+            $bytes = file_get_contents($realPath);
+            if ($bytes === false) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Não foi possível ler o arquivo enviado.',
+                ], 500);
+            }
+
+            $relDir = "assistente_ia/{$sessao->id}";
+            $relPath = "{$relDir}/" . Str::uuid()->toString() . ".{$ext}";
+            $absPath = storage_path("app/private/{$relPath}");
+            $absDir = dirname($absPath);
+
+            if (!is_dir($absDir) && !mkdir($absDir, 0775, true) && !is_dir($absDir)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Erro ao preparar diretório seguro para anexos.',
+                ], 500);
+            }
+
+            if (file_put_contents($absPath, $bytes) === false) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Erro ao armazenar o anexo com segurança.',
+                ], 500);
+            }
+
+            $anexoPath = $relPath;
+            $anexoMime = $detectedMime;
+            $anexoPayload = [
+                'path' => $relPath,
+                'mime' => $detectedMime,
+                'nome_original' => $nomeOriginal,
+                'tamanho_bytes' => strlen($bytes),
+                'base64' => base64_encode($bytes),
+            ];
+
+            if ($conteudoTextoUser === '') {
+                $conteudoTextoUser = $tipoEntrada === 'pdf'
+                    ? "PDF enviado: {$nomeOriginal}"
+                    : "Foto enviada: {$nomeOriginal}";
+            }
+        }
+
         $currentItems = is_array($sessao->itens_json) ? $sessao->itens_json : [];
 
         IaCotacaoMensagem::create([
             'sessao_id' => $sessao->id,
             'role' => 'user',
-            'tipo_entrada' => 'texto',
-            'conteudo_texto' => $texto,
+            'tipo_entrada' => $tipoEntrada,
+            'conteudo_texto' => $conteudoTextoUser,
+            'anexo_path' => $anexoPath,
+            'anexo_mime' => $anexoMime,
         ]);
 
-        $extracted = $this->router->extract('texto', $texto, null, $currentItems);
+        $extracted = $this->router->extract($tipoEntrada, $texto, $anexoPayload, $currentItems);
 
         if (!$extracted['success']) {
             IaCotacaoMensagem::create([
                 'sessao_id' => $sessao->id,
                 'role' => 'assistant',
-                'tipo_entrada' => 'texto',
+                'tipo_entrada' => $tipoEntrada,
                 'conteudo_texto' => $extracted['resumo_assistente'] ?: 'Não foi possível processar o pedido com a IA configurada.',
                 'provedor' => $extracted['provedor'],
                 'modelo' => $extracted['modelo'],
@@ -360,21 +463,27 @@ class AiQuoteAssistantController extends Controller
             }
         }
 
+        if (($extracted['provedor'] ?? '') === 'simulado' && in_array($tipoEntrada, ['foto', 'pdf'], true)) {
+            $prefixoResumo = $extracted['resumo_assistente'] . "\n";
+        } else {
+            $prefixoResumo = '';
+        }
+
         if ($adicionadosDuvida > 0 && $adicionadosProntos === 0 && $adicionadosPendentes === 0) {
-            $msgAssistente = "Não encontrei correspondência exata para {$adicionadosDuvida} item(ns). Selecione os produtos correlatos abaixo.";
+            $msgAssistente = $prefixoResumo . "Não encontrei correspondência exata para {$adicionadosDuvida} item(ns). Selecione os produtos correlatos abaixo.";
         } elseif ($adicionadosProntos > 0 && $adicionadosDuvida === 0 && $adicionadosPendentes === 0) {
-            $msgAssistente = "Adicionei {$adicionadosProntos} item(ns) à cotação ao lado. Confira as quantidades e valores.";
+            $msgAssistente = $prefixoResumo . "Adicionei {$adicionadosProntos} item(ns) à cotação ao lado. Confira as quantidades e valores.";
         } elseif ($adicionadosDuvida > 0 || $adicionadosProntos > 0 || $adicionadosPendentes > 0) {
             $parts = [];
             if ($adicionadosProntos > 0) $parts[] = "{$adicionadosProntos} pronto(s)";
             if ($adicionadosDuvida > 0) $parts[] = "{$adicionadosDuvida} para confirmar abaixo";
             if ($adicionadosPendentes > 0) $parts[] = "{$adicionadosPendentes} indisponível(is)/não encontrado(s)";
-            $msgAssistente = "Analisei seu pedido: " . implode(', ', $parts) . '.';
+            $msgAssistente = $prefixoResumo . "Analisei seu pedido: " . implode(', ', $parts) . '.';
         } elseif ($atualizados > 0 || $removidos > 0) {
             $parts = [];
             if ($atualizados > 0) $parts[] = "{$atualizados} quantidade(s) atualizada(s)";
             if ($removidos > 0) $parts[] = "{$removidos} item(ns) removido(s)";
-            $msgAssistente = "Atualizei a lista ao lado: " . implode(', ', $parts) . '.';
+            $msgAssistente = $prefixoResumo . "Atualizei a lista ao lado: " . implode(', ', $parts) . '.';
         } else {
             $msgAssistente = $extracted['resumo_assistente'];
         }
@@ -382,7 +491,7 @@ class AiQuoteAssistantController extends Controller
         $assistantMsg = IaCotacaoMensagem::create([
             'sessao_id' => $sessao->id,
             'role' => 'assistant',
-            'tipo_entrada' => 'texto',
+            'tipo_entrada' => $tipoEntrada,
             'conteudo_texto' => $msgAssistente,
             'provedor' => $extracted['provedor'],
             'modelo' => $extracted['modelo'],
@@ -415,6 +524,41 @@ class AiQuoteAssistantController extends Controller
         return response()->json([
             'success' => true,
             'data' => $this->formatSessionPayload($sessao),
+        ]);
+    }
+
+    public function downloadAttachment(int $msgId)
+    {
+        if ($denied = $this->ensureAssistantAccess()) {
+            return $denied;
+        }
+
+        $user = Auth::user();
+        $msg = IaCotacaoMensagem::with('sessao')->findOrFail($msgId);
+
+        if (!$msg->sessao || ($msg->sessao->usuario_id !== $user->id && !$user->isAdministrador() && !$user->isDiretor())) {
+            return response()->json(['success' => false, 'message' => 'Acesso não autorizado a este anexo.'], 403);
+        }
+
+        if (empty($msg->anexo_path)) {
+            return response()->json(['success' => false, 'message' => 'Anexo não encontrado para esta mensagem.'], 404);
+        }
+
+        $baseDir = realpath(storage_path('app/private/assistente_ia'));
+        $absPath = realpath(storage_path('app/private/' . ltrim($msg->anexo_path, '/\\')));
+
+        if (!$baseDir || !$absPath || !str_starts_with($absPath, $baseDir . DIRECTORY_SEPARATOR) || !is_file($absPath)) {
+            return response()->json(['success' => false, 'message' => 'Arquivo de anexo indisponível no servidor.'], 404);
+        }
+
+        $mime = $msg->anexo_mime ?: 'application/octet-stream';
+        $safeName = basename($absPath);
+
+        return response()->file($absPath, [
+            'Content-Type' => $mime,
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=3600',
+            'Content-Disposition' => "inline; filename=\"{$safeName}\"",
         ]);
     }
 
@@ -953,16 +1097,32 @@ class AiQuoteAssistantController extends Controller
                 'pendentes' => $countPendentes,
                 'total_estimado' => ceil(round(round($totalEstimado, 4) * 100, 2)) / 100,
             ],
-            'mensagens' => $sessao->relationLoaded('mensagens') ? $sessao->mensagens->map(fn($m) => [
-                'id' => $m->id,
-                'role' => $m->role,
-                'tipo_entrada' => $m->tipo_entrada,
-                'conteudo_texto' => $m->conteudo_texto,
-                'provedor' => $m->provedor,
-                'modelo' => $m->modelo,
-                'latencia_ms' => $m->latencia_ms,
-                'created_at' => $m->created_at?->toIso8601String(),
-            ])->values() : [],
+            'mensagens' => $sessao->relationLoaded('mensagens') ? $sessao->mensagens->map(function ($m) {
+                $hasAnexo = !empty($m->anexo_path);
+                $anexoNome = null;
+                if ($hasAnexo) {
+                    $txt = (string) ($m->conteudo_texto ?? '');
+                    if (preg_match('/^(?:PDF|Foto)\s+enviad[oa]:\s*(.+)$/u', $txt, $mn)) {
+                        $anexoNome = trim($mn[1]);
+                    } else {
+                        $anexoNome = basename((string) $m->anexo_path);
+                    }
+                }
+
+                return [
+                    'id' => $m->id,
+                    'role' => $m->role,
+                    'tipo_entrada' => $m->tipo_entrada,
+                    'conteudo_texto' => $m->conteudo_texto,
+                    'anexo_mime' => $m->anexo_mime,
+                    'anexo_nome' => $anexoNome,
+                    'anexo_url' => $hasAnexo ? url("/api/v1/assistente-ia/mensagens/{$m->id}/anexo") : null,
+                    'provedor' => $m->provedor,
+                    'modelo' => $m->modelo,
+                    'latencia_ms' => $m->latencia_ms,
+                    'created_at' => $m->created_at?->toIso8601String(),
+                ];
+            })->values() : [],
         ];
     }
 }

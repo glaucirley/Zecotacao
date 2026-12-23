@@ -21,6 +21,20 @@ class GeminiOrderExtractor implements AiOrderExtractorInterface
             return $this->errorResult($modelo, 'API Key do Google Gemini não configurada em Parâmetros > Assistente de IA.', $t0);
         }
 
+        $hasMedia = !empty($anexo['base64']) && !empty($anexo['mime']);
+        $userParts = [];
+        if ($hasMedia) {
+            $userParts[] = ['text' => AiOrderPromptBuilder::buildMediaUserPrompt($tipoEntrada, $texto, $contextoAtual)];
+            $userParts[] = [
+                'inline_data' => [
+                    'mime_type' => $anexo['mime'],
+                    'data' => $anexo['base64'],
+                ],
+            ];
+        } else {
+            $userParts[] = ['text' => AiOrderPromptBuilder::buildUserPrompt($texto, $contextoAtual)];
+        }
+
         $url = "https://generativelanguage.googleapis.com/v1beta/models/" . urlencode($modelo) . ":generateContent";
         $payload = [
             'systemInstruction' => [
@@ -29,7 +43,7 @@ class GeminiOrderExtractor implements AiOrderExtractorInterface
             'contents' => [
                 [
                     'role' => 'user',
-                    'parts' => [['text' => AiOrderPromptBuilder::buildUserPrompt($texto, $contextoAtual)]],
+                    'parts' => $userParts,
                 ],
             ],
             'generationConfig' => [
@@ -39,7 +53,7 @@ class GeminiOrderExtractor implements AiOrderExtractorInterface
         ];
 
         try {
-            $response = Http::timeout(25)
+            $response = Http::timeout($hasMedia ? 45 : 25)
                 ->withHeaders(['x-goog-api-key' => $apiKey])
                 ->post($url, $payload);
 
