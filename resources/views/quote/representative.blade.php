@@ -455,9 +455,7 @@
         }
     }
 
-    body {
-        padding-bottom: 95px !important;
-    }
+    .main-wrapper,
     .mobile-container {
         padding-bottom: 95px !important;
     }
