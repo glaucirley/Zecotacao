@@ -22,6 +22,8 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
@@ -327,20 +329,29 @@ class AiQuoteAssistantController extends Controller
 
             $relDir = "assistente_ia/{$sessao->id}";
             $relPath = "{$relDir}/" . Str::uuid()->toString() . ".{$ext}";
-            $absPath = storage_path("app/private/{$relPath}");
-            $absDir = dirname($absPath);
 
-            if (!is_dir($absDir) && !mkdir($absDir, 0775, true) && !is_dir($absDir)) {
+            try {
+                $stored = Storage::disk('local')->put($relPath, $bytes);
+                if (!$stored) {
+                    Log::error('AiQuoteAssistantController::sendMessage - Storage::disk(local)->put retornou false', [
+                        'sessao_id' => $sessao->id,
+                        'rel_path' => $relPath,
+                        'usuario_id' => $user->id,
+                    ]);
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Erro ao armazenar o anexo com segurança no servidor.',
+                    ], 500);
+                }
+            } catch (\Throwable $e) {
+                Log::error('AiQuoteAssistantController::sendMessage - falha ao salvar anexo: ' . $e->getMessage(), [
+                    'sessao_id' => $sessao->id,
+                    'rel_path' => $relPath,
+                    'usuario_id' => $user->id,
+                ]);
                 return response()->json([
                     'success' => false,
-                    'message' => 'Erro ao preparar diretório seguro para anexos.',
-                ], 500);
-            }
-
-            if (file_put_contents($absPath, $bytes) === false) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Erro ao armazenar o anexo com segurança.',
+                    'message' => 'Erro ao armazenar o anexo com segurança no servidor.',
                 ], 500);
             }
 
