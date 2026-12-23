@@ -77,6 +77,9 @@
         box-shadow: 0 4px 10px rgba(11, 21, 38, 0.28);
     }
 
+    #aiw-launcher.aiw-raised {
+        bottom: 92px;
+    }
     #aiw-popover {
         position: fixed;
         right: 22px;
@@ -93,6 +96,10 @@
         overflow: hidden;
         font-family: inherit;
         transition: width 0.22s ease;
+    }
+    #aiw-popover.aiw-raised {
+        bottom: 154px;
+        max-height: calc(100vh - 174px);
     }
     #aiw-popover.aiw-open {
         display: flex;
@@ -778,8 +785,15 @@
     }
 </style>
 
+@php
+    $aiwRaised = request()->is('cotacoes/id/*')
+        || request()->is('cotacoes/token/*')
+        || request()->is('r/*')
+        || request()->is('painel-representante*');
+@endphp
+
 <!-- Floating Launcher Button -->
-<button type="button" id="aiw-launcher" onclick="ZeAiWidget.toggle()" aria-label="Abrir Zé IA">
+<button type="button" id="aiw-launcher" class="{{ $aiwRaised ? 'aiw-raised' : '' }}" onclick="ZeAiWidget.toggle()" aria-label="Abrir Zé IA">
     <span class="aiw-launcher-icon">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/>
@@ -793,7 +807,7 @@
 </button>
 
 <!-- Popover Window -->
-<div id="aiw-popover" role="dialog" aria-label="Assistente de Cotações IA">
+<div id="aiw-popover" class="{{ $aiwRaised ? 'aiw-raised' : '' }}" role="dialog" aria-label="Assistente de Cotações IA">
     <!-- Left Dark Drawer: Itens da Cotação -->
     <aside id="aiw-drawer">
         <div class="aiw-drawer-header">
@@ -1156,6 +1170,15 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
+        // Defensive check: keep launcher & popover above sticky quote footers or FAB buttons
+        const hasBottomObstruction = Boolean(
+            document.querySelector('#fab-new-quote, .sticky-footer-quote-bar, .sticky-mobile-total-bar, .sticky-bottom-bar, .quote-sticky-footer, #sticky-footer-bar')
+        );
+        if (hasBottomObstruction) {
+            document.getElementById('aiw-launcher')?.classList.add('aiw-raised');
+            document.getElementById('aiw-popover')?.classList.add('aiw-raised');
+        }
+
         const clientInput = document.getElementById('aiw-client-input');
         if (clientInput) {
             clientInput.addEventListener('input', () => {
