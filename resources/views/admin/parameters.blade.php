@@ -824,9 +824,9 @@
 <!-- ========================================== -->
 <div id="tab-content-assistente-ia" class="tab-content-panel" style="display: none;">
     <datalist id="ai-model-suggestions">
-        <option value="gemini-2.5-flash">
+        <option value="gemini-3.5-flash-lite">
+        <option value="gemini-3.5-flash">
         <option value="gemini-2.5-pro">
-        <option value="gemini-2.0-flash">
         <option value="gpt-4o-mini">
         <option value="gpt-4o">
         <option value="claude-sonnet-4-5">
@@ -883,7 +883,7 @@
                                 <option value="claude">Anthropic (Claude)</option>
                             </select>
                         </td>
-                        <td style="padding:10px;"><input type="text" id="ia-rt-texto-mod" list="ai-model-suggestions" class="form-control" placeholder="gemini-2.5-flash"></td>
+                        <td style="padding:10px;"><input type="text" id="ia-rt-texto-mod" list="ai-model-suggestions" class="form-control" placeholder="gemini-3.5-flash-lite"></td>
                         <td style="padding:10px; font-size:11.5px; color:#64748b;">Ativo agora em homologação.</td>
                     </tr>
                     <tr style="border-bottom:1px solid #f1f5f9;">
@@ -896,7 +896,7 @@
                                 <option value="claude">Anthropic (Claude)</option>
                             </select>
                         </td>
-                        <td style="padding:10px;"><input type="text" id="ia-rt-foto-mod" list="ai-model-suggestions" class="form-control" placeholder="gemini-2.5-flash"></td>
+                        <td style="padding:10px;"><input type="text" id="ia-rt-foto-mod" list="ai-model-suggestions" class="form-control" placeholder="gemini-3.5-flash-lite"></td>
                         <td style="padding:10px; font-size:11.5px; color:#64748b;">Gemini, OpenAI e Claude suportam visão.</td>
                     </tr>
                     <tr style="border-bottom:1px solid #f1f5f9;">
@@ -909,7 +909,7 @@
                                 <option value="claude">Anthropic (Claude)</option>
                             </select>
                         </td>
-                        <td style="padding:10px;"><input type="text" id="ia-rt-pdf-mod" list="ai-model-suggestions" class="form-control" placeholder="gemini-2.5-flash"></td>
+                        <td style="padding:10px;"><input type="text" id="ia-rt-pdf-mod" list="ai-model-suggestions" class="form-control" placeholder="gemini-3.5-flash-lite"></td>
                         <td style="padding:10px; font-size:11.5px; color:#64748b;">Leitura nativa de pedidos em PDF.</td>
                     </tr>
                     <tr>
@@ -921,7 +921,7 @@
                                 <option value="openai">OpenAI (GPT/Whisper)</option>
                             </select>
                         </td>
-                        <td style="padding:10px;"><input type="text" id="ia-rt-audio-mod" list="ai-model-suggestions" class="form-control" placeholder="gemini-2.5-flash"></td>
+                        <td style="padding:10px;"><input type="text" id="ia-rt-audio-mod" list="ai-model-suggestions" class="form-control" placeholder="gemini-3.5-flash-lite"></td>
                         <td style="padding:10px; font-size:11.5px; color:#92400e;">Claude não aceita áudio bruto diretamente.</td>
                     </tr>
                 </tbody>
@@ -1610,10 +1610,10 @@
                 ativo: document.getElementById('ia-cfg-ativo').value === '1',
                 limite_diario_usuario: parseInt(document.getElementById('ia-cfg-limite').value, 10) || 60,
                 roteamento: {
-                    texto: { provedor: document.getElementById('ia-rt-texto-prov').value, modelo: document.getElementById('ia-rt-texto-mod').value.trim() || 'gemini-2.5-flash' },
-                    foto: { provedor: document.getElementById('ia-rt-foto-prov').value, modelo: document.getElementById('ia-rt-foto-mod').value.trim() || 'gemini-2.5-flash' },
-                    pdf: { provedor: document.getElementById('ia-rt-pdf-prov').value, modelo: document.getElementById('ia-rt-pdf-mod').value.trim() || 'gemini-2.5-flash' },
-                    audio: { provedor: document.getElementById('ia-rt-audio-prov').value, modelo: document.getElementById('ia-rt-audio-mod').value.trim() || 'gemini-2.5-flash' },
+                    texto: { provedor: document.getElementById('ia-rt-texto-prov').value, modelo: document.getElementById('ia-rt-texto-mod').value.trim() || 'gemini-3.5-flash-lite' },
+                    foto: { provedor: document.getElementById('ia-rt-foto-prov').value, modelo: document.getElementById('ia-rt-foto-mod').value.trim() || 'gemini-3.5-flash-lite' },
+                    pdf: { provedor: document.getElementById('ia-rt-pdf-prov').value, modelo: document.getElementById('ia-rt-pdf-mod').value.trim() || 'gemini-3.5-flash-lite' },
+                    audio: { provedor: document.getElementById('ia-rt-audio-prov').value, modelo: document.getElementById('ia-rt-audio-mod').value.trim() || 'gemini-3.5-flash-lite' },
                 },
                 chaves: {
                     gemini: document.getElementById('ia-key-gemini').value.trim(),
@@ -1645,7 +1645,17 @@
 
     async function testAiProvider(provedor) {
         const keyInput = document.getElementById(`ia-key-${provedor}`);
-        const modDefault = provedor === 'gemini' ? 'gemini-2.5-flash' : (provedor === 'openai' ? 'gpt-4o-mini' : 'claude-sonnet-4-5');
+        const modFallback = provedor === 'gemini' ? 'gemini-3.5-flash-lite' : (provedor === 'openai' ? 'gpt-4o-mini' : 'claude-sonnet-4-5');
+        let modeloEscolhido = '';
+        for (const tipo of ['texto', 'foto', 'pdf', 'audio']) {
+            const pEl = document.getElementById(`ia-rt-${tipo}-prov`);
+            const mEl = document.getElementById(`ia-rt-${tipo}-mod`);
+            if (pEl && mEl && pEl.value === provedor && mEl.value.trim() !== '') {
+                modeloEscolhido = mEl.value.trim();
+                break;
+            }
+        }
+        const modDefault = modeloEscolhido || modFallback;
         try {
             const res = await fetch("{{ url('/api/v1/assistente-ia/testar-provedor') }}", {
                 method: 'POST',

@@ -79,7 +79,7 @@ return new class extends Migration
                 ],
                 [
                     'chave' => 'ASSISTENTE_IA_TEXTO_MODELO',
-                    'valor' => 'gemini-2.5-flash',
+                    'valor' => 'gemini-3.5-flash-lite',
                     'descricao' => 'Modelo de IA utilizado para entrada de Texto',
                     'tipo' => 'texto',
                     'editavel_por' => 'administrador',
@@ -93,7 +93,7 @@ return new class extends Migration
                 ],
                 [
                     'chave' => 'ASSISTENTE_IA_FOTO_MODELO',
-                    'valor' => 'gemini-2.5-flash',
+                    'valor' => 'gemini-3.5-flash-lite',
                     'descricao' => 'Modelo de IA utilizado para entrada de Foto',
                     'tipo' => 'texto',
                     'editavel_por' => 'administrador',
@@ -107,7 +107,7 @@ return new class extends Migration
                 ],
                 [
                     'chave' => 'ASSISTENTE_IA_PDF_MODELO',
-                    'valor' => 'gemini-2.5-flash',
+                    'valor' => 'gemini-3.5-flash-lite',
                     'descricao' => 'Modelo de IA utilizado para entrada de PDF',
                     'tipo' => 'texto',
                     'editavel_por' => 'administrador',
@@ -121,7 +121,7 @@ return new class extends Migration
                 ],
                 [
                     'chave' => 'ASSISTENTE_IA_AUDIO_MODELO',
-                    'valor' => 'gemini-2.5-flash',
+                    'valor' => 'gemini-3.5-flash-lite',
                     'descricao' => 'Modelo de IA utilizado para entrada de Áudio',
                     'tipo' => 'texto',
                     'editavel_por' => 'administrador',

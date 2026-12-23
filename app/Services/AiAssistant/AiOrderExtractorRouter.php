@@ -137,7 +137,7 @@ class AiOrderExtractorRouter
     private function defaultModelFor(string $provedor): string
     {
         return match (strtolower($provedor)) {
-            'gemini' => 'gemini-2.5-flash',
+            'gemini' => 'gemini-3.5-flash-lite',
             'openai' => 'gpt-4o-mini',
             'claude' => 'claude-sonnet-4-5',
             default => 'simulado-local',

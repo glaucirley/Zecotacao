@@ -15,7 +15,7 @@ class GeminiOrderExtractor implements AiOrderExtractorInterface
         array $contextoAtual = []
     ): array {
         $t0 = microtime(true);
-        $modelo = trim($modelo) ?: 'gemini-2.5-flash';
+        $modelo = trim($modelo) ?: 'gemini-3.5-flash-lite';
 
         if (trim($apiKey) === '') {
             return $this->errorResult($modelo, 'API Key do Google Gemini não configurada em Parâmetros > Assistente de IA.', $t0);
@@ -91,7 +91,7 @@ class GeminiOrderExtractor implements AiOrderExtractorInterface
     public function testConnection(string $modelo, string $apiKey): array
     {
         $t0 = microtime(true);
-        $modelo = trim($modelo) ?: 'gemini-2.5-flash';
+        $modelo = trim($modelo) ?: 'gemini-3.5-flash-lite';
 
         if (trim($apiKey) === '') {
             return ['success' => false, 'message' => 'Informe uma API Key do Google Gemini para testar.'];
