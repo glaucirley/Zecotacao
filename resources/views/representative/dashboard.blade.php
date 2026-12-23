@@ -1209,11 +1209,6 @@
         </div>
 
         <!-- Floating Action Button (FAB) -->
-        @if(auth()->user()->podeUsarAssistenteIa() && filter_var(\App\Models\ParametroSistema::getVal('ASSISTENTE_IA_ATIVO', true), FILTER_VALIDATE_BOOLEAN))
-        <a href="{{ url('/cotacoes/assistente') }}" class="fab-btn" style="bottom: 146px; background: linear-gradient(135deg, #059669, #0f2d5e); text-decoration: none;" title="Nova Cotação com Assistente de IA">
-            <span>✨ Cotar com IA</span>
-        </a>
-        @endif
         <button id="fab-new-quote" class="fab-btn" onclick="openNewQuoteModal()" title="Nova Cotação">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                 <line x1="12" y1="5" x2="12" y2="19"></line>

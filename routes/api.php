@@ -145,8 +145,10 @@ Route::prefix('v1')->group(function () {
             Route::post('/assistente-ia/configuracoes', [AiQuoteAssistantController::class, 'saveConfig']);
             Route::post('/assistente-ia/testar-provedor', [AiQuoteAssistantController::class, 'testProvider']);
             Route::get('/assistente-ia/meta', [AiQuoteAssistantController::class, 'meta']);
+            Route::get('/assistente-ia/sessao-ativa', [AiQuoteAssistantController::class, 'activeSession']);
             Route::post('/assistente-ia/sessoes', [AiQuoteAssistantController::class, 'createSession']);
             Route::get('/assistente-ia/sessoes/{id}', [AiQuoteAssistantController::class, 'showSession']);
+            Route::post('/assistente-ia/sessoes/{id}/descartar', [AiQuoteAssistantController::class, 'discardSession']);
             Route::post('/assistente-ia/sessoes/{id}/mensagens', [AiQuoteAssistantController::class, 'sendMessage']);
             Route::patch('/assistente-ia/sessoes/{id}/itens/{itemUid}', [AiQuoteAssistantController::class, 'updateItem']);
             Route::delete('/assistente-ia/sessoes/{id}/itens/{itemUid}', [AiQuoteAssistantController::class, 'removeItem']);

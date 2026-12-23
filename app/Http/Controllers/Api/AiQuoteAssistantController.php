@@ -150,6 +150,48 @@ class AiQuoteAssistantController extends Controller
         ], 201);
     }
 
+    public function activeSession()
+    {
+        if ($denied = $this->ensureAssistantAccess()) {
+            return $denied;
+        }
+
+        $user = Auth::user();
+        $sessao = IaCotacaoSessao::with(['parceiro', 'mensagens', 'cotacao:id,numero,status'])
+            ->where('usuario_id', $user->id)
+            ->where('status', IaCotacaoSessao::STATUS_RASCUNHO)
+            ->latest('updated_at')
+            ->first();
+
+        return response()->json([
+            'success' => true,
+            'data' => $sessao ? $this->formatSessionPayload($sessao) : null,
+        ]);
+    }
+
+    public function discardSession(int $id)
+    {
+        if ($denied = $this->ensureAssistantAccess()) {
+            return $denied;
+        }
+
+        $user = Auth::user();
+        $sessao = IaCotacaoSessao::findOrFail($id);
+
+        if ($sessao->usuario_id !== $user->id && !$user->isAdministrador() && !$user->isDiretor()) {
+            return response()->json(['success' => false, 'message' => 'Acesso não autorizado.'], 403);
+        }
+
+        if ($sessao->status === IaCotacaoSessao::STATUS_RASCUNHO) {
+            $sessao->update(['status' => IaCotacaoSessao::STATUS_DESCARTADA]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Conversa descartada.',
+        ]);
+    }
+
     public function showSession(int $id)
     {
         if ($denied = $this->ensureAssistantAccess()) {
@@ -299,12 +341,15 @@ class AiQuoteAssistantController extends Controller
         $adicionadosProntos = 0;
         $adicionadosDuvida = 0;
         $adicionadosPendentes = 0;
+        $newItemUids = [];
 
         if (!empty($paraAdicionar)) {
             $matchRes = $this->matcher->matchItems($paraAdicionar, $sessao->parceiro, $user);
             $restricoesVerificadas = $matchRes['restricoes_verificadas'];
             foreach ($matchRes['items'] as $newIt) {
+                $newIt['origin_status'] = $newIt['status'];
                 $updatedItems[] = $newIt;
+                $newItemUids[] = $newIt['uid'];
                 if ($newIt['status'] === AiCatalogMatcherService::STATUS_ENCONTRADO) {
                     $adicionadosProntos++;
                 } elseif ($newIt['status'] === AiCatalogMatcherService::STATUS_DUVIDA) {
@@ -315,30 +360,26 @@ class AiQuoteAssistantController extends Controller
             }
         }
 
-        $resumoParts = [];
-        if ($adicionadosProntos > 0) $resumoParts[] = "{$adicionadosProntos} pronto(s)";
-        if ($adicionadosDuvida > 0) $resumoParts[] = "{$adicionadosDuvida} com dúvida para escolher";
-        if ($adicionadosPendentes > 0) $resumoParts[] = "{$adicionadosPendentes} bloqueado(s)/não encontrado(s)";
-        if ($atualizados > 0) $resumoParts[] = "{$atualizados} quantidade(s) atualizada(s)";
-        if ($removidos > 0) $resumoParts[] = "{$removidos} removido(s)";
-
-        $msgAssistente = $extracted['resumo_assistente'];
-        if (!empty($resumoParts)) {
-            $msgAssistente .= "\nResumo na lista ao lado: " . implode(', ', $resumoParts) . '.';
+        if ($adicionadosDuvida > 0 && $adicionadosProntos === 0 && $adicionadosPendentes === 0) {
+            $msgAssistente = "Não encontrei correspondência exata para {$adicionadosDuvida} item(ns). Selecione os produtos correlatos abaixo.";
+        } elseif ($adicionadosProntos > 0 && $adicionadosDuvida === 0 && $adicionadosPendentes === 0) {
+            $msgAssistente = "Adicionei {$adicionadosProntos} item(ns) à cotação ao lado. Confira as quantidades e valores.";
+        } elseif ($adicionadosDuvida > 0 || $adicionadosProntos > 0 || $adicionadosPendentes > 0) {
+            $parts = [];
+            if ($adicionadosProntos > 0) $parts[] = "{$adicionadosProntos} pronto(s)";
+            if ($adicionadosDuvida > 0) $parts[] = "{$adicionadosDuvida} para confirmar abaixo";
+            if ($adicionadosPendentes > 0) $parts[] = "{$adicionadosPendentes} indisponível(is)/não encontrado(s)";
+            $msgAssistente = "Analisei seu pedido: " . implode(', ', $parts) . '.';
+        } elseif ($atualizados > 0 || $removidos > 0) {
+            $parts = [];
+            if ($atualizados > 0) $parts[] = "{$atualizados} quantidade(s) atualizada(s)";
+            if ($removidos > 0) $parts[] = "{$removidos} item(ns) removido(s)";
+            $msgAssistente = "Atualizei a lista ao lado: " . implode(', ', $parts) . '.';
+        } else {
+            $msgAssistente = $extracted['resumo_assistente'];
         }
-        if (!empty($paraAdicionar) && !$restricoesVerificadas) {
-            $msgAssistente .= "\n(Aviso: validação de restrições Sankhya será conferida novamente ao salvar/enviar caso o Oracle esteja offline.)";
-        }
 
-        $sessao->update([
-            'itens_json' => array_values($updatedItems),
-            'total_tokens_in' => $sessao->total_tokens_in + (int) ($extracted['tokens_in'] ?? 0),
-            'total_tokens_out' => $sessao->total_tokens_out + (int) ($extracted['tokens_out'] ?? 0),
-            'ultimo_provedor' => $extracted['provedor'],
-            'ultimo_modelo' => $extracted['modelo'],
-        ]);
-
-        IaCotacaoMensagem::create([
+        $assistantMsg = IaCotacaoMensagem::create([
             'sessao_id' => $sessao->id,
             'role' => 'assistant',
             'tipo_entrada' => 'texto',
@@ -349,6 +390,24 @@ class AiQuoteAssistantController extends Controller
             'tokens_in' => (int) ($extracted['tokens_in'] ?? 0),
             'tokens_out' => (int) ($extracted['tokens_out'] ?? 0),
             'latencia_ms' => (int) ($extracted['latencia_ms'] ?? 0),
+        ]);
+
+        if (!empty($newItemUids)) {
+            $newUidSet = array_flip($newItemUids);
+            foreach ($updatedItems as &$it) {
+                if (isset($newUidSet[$it['uid'] ?? ''])) {
+                    $it['mensagem_id'] = $assistantMsg->id;
+                }
+            }
+            unset($it);
+        }
+
+        $sessao->update([
+            'itens_json' => array_values($updatedItems),
+            'total_tokens_in' => $sessao->total_tokens_in + (int) ($extracted['tokens_in'] ?? 0),
+            'total_tokens_out' => $sessao->total_tokens_out + (int) ($extracted['tokens_out'] ?? 0),
+            'ultimo_provedor' => $extracted['provedor'],
+            'ultimo_modelo' => $extracted['modelo'],
         ]);
 
         $sessao->load(['parceiro', 'mensagens']);
@@ -470,18 +529,20 @@ class AiQuoteAssistantController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'forma_pagamento' => 'required|string|not_in:A Definir,Selecione',
+            'forma_pagamento' => 'nullable|string|max:120',
             'condicao_pagamento_id' => 'nullable|integer',
             'frete_tipo' => 'nullable|in:CIF,FOB',
             'observacao_cliente' => 'nullable|string|max:2000',
             'ignorar_pendentes' => 'nullable|boolean',
-        ], [
-            'forma_pagamento.required' => 'Escolha a forma de pagamento antes de salvar.',
-            'forma_pagamento.not_in' => 'Escolha a forma de pagamento antes de salvar.',
         ]);
 
         if ($validator->fails()) {
             return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        $formaPagamento = trim((string) $request->input('forma_pagamento', ''));
+        if ($formaPagamento === '' || strcasecmp($formaPagamento, 'Selecione') === 0) {
+            $formaPagamento = 'A Definir';
         }
 
         $partner = $sessao->parceiro;
@@ -579,6 +640,7 @@ class AiQuoteAssistantController extends Controller
         $quote = null;
         DB::transaction(function () use (
             $request,
+            $formaPagamento,
             $sessao,
             $user,
             $partner,
@@ -608,7 +670,7 @@ class AiQuoteAssistantController extends Controller
                 'subtotal' => 0.00,
                 'desconto' => 0.00,
                 'total' => 0.00,
-                'forma_pagamento' => $request->input('forma_pagamento'),
+                'forma_pagamento' => $formaPagamento,
                 'condicao_pagamento_id' => $request->input('condicao_pagamento_id'),
                 'frete_tipo' => $request->input('frete_tipo', 'CIF') ?: 'CIF',
                 'observacao_cliente' => $request->input('observacao_cliente'),

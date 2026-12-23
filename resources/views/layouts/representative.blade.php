@@ -499,5 +499,6 @@
         } catch (e) {}
     </script>
     @yield('scripts')
+    @include('partials.ai-assistant-widget')
 </body>
 </html>
