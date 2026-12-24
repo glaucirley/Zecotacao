@@ -89,6 +89,8 @@ class AiOrderExtractorRouter
         return [
             'ativo' => $ativo,
             'limite_diario_usuario' => $limiteDiario > 0 ? $limiteDiario : 60,
+            'apelidos_ativo' => filter_var(ParametroSistema::getVal('ASSISTENTE_IA_APELIDOS_ATIVO', true), FILTER_VALIDATE_BOOLEAN),
+            'apelidos_min_confirmacoes' => max(1, (int) ParametroSistema::getVal('ASSISTENTE_IA_APELIDOS_MIN_CONFIRMACOES', 2)),
             'roteamento' => $roteamento,
             'chaves_configuradas' => [
                 'gemini' => $this->getDecryptedApiKey('gemini') !== '',

@@ -848,7 +848,7 @@
             Vincule livremente um provedor e modelo de IA para cada tipo de entrada (ex.: Texto no Gemini, Foto no Claude, Áudio no GPT). Para liberar aos representantes, marque também a permissão <strong>"Usa Assistente de IA"</strong> no cadastro de cada usuário.
         </div>
 
-        <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; margin:14px 0 18px;">
+        <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:14px; margin:14px 0 18px;">
             <div>
                 <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:4px;">Módulo Assistente de IA</label>
                 <select id="ia-cfg-ativo" class="form-control">
@@ -859,6 +859,17 @@
             <div>
                 <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:4px;">Limite diário de mensagens por usuário</label>
                 <input type="number" id="ia-cfg-limite" class="form-control" min="1" max="5000" value="60">
+            </div>
+            <div>
+                <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:4px;">Dicionário de Apelidos</label>
+                <select id="ia-cfg-apelidos-ativo" class="form-control">
+                    <option value="1">Ativo (aprende com as escolhas)</option>
+                    <option value="0">Desativado</option>
+                </select>
+            </div>
+            <div>
+                <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:4px;">Mín. confirmações globais (auto)</label>
+                <input type="number" id="ia-cfg-apelidos-min" class="form-control" min="1" max="20" value="2">
             </div>
         </div>
 
@@ -960,6 +971,80 @@
             Salvar Configurações de IA
         </button>
     </div>
+
+    <!-- Card 2: Dicionário de Apelidos -->
+    <div class="param-card" style="margin-top:16px;">
+        <div class="param-header">
+            <div>
+                <h4 class="param-title">
+                    📚 Dicionário de Apelidos (Aprendizado da IA)
+                    <span class="param-key-badge">ia_produto_apelidos</span>
+                </h4>
+            </div>
+            <span class="user-role-label" style="background:#065f46;">Entrega 4</span>
+        </div>
+        <div class="param-description">
+            Sempre que um representante confirma um item em dúvida, o Zé aprende o vínculo entre o termo informado e o produto escolhido (geral e por cliente). Aqui você pode consultar, remover vínculos errados ou cadastrar apelidos manualmente.
+        </div>
+
+        <!-- Cadastro manual -->
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px; margin:14px 0 16px;">
+            <div style="font-size:12.5px; font-weight:700; color:#0f172a; margin-bottom:10px;">+ Cadastrar Apelido Manual</div>
+            <div style="display:grid; grid-template-columns:1.1fr 1.3fr 1.1fr auto; gap:10px; align-items:end;">
+                <div>
+                    <label style="display:block; font-size:11.5px; font-weight:700; color:#475569; margin-bottom:3px;">Termo / Apelido *</label>
+                    <input type="text" id="ia-alias-termo" class="form-control" placeholder="Ex.: spray prateado, mata bixera" style="font-size:12.5px;">
+                </div>
+                <div style="position:relative;">
+                    <label style="display:block; font-size:11.5px; font-weight:700; color:#475569; margin-bottom:3px;">Produto no Catálogo *</label>
+                    <input type="hidden" id="ia-alias-produto-id">
+                    <input type="text" id="ia-alias-produto-search" class="form-control" placeholder="Buscar código ou descrição..." autocomplete="off" style="font-size:12.5px;" oninput="searchAliasProducts(this.value)" onfocus="searchAliasProducts(this.value)">
+                    <div id="ia-alias-produto-dd" style="display:none; position:absolute; left:0; right:0; top:100%; z-index:40; background:#fff; border:1px solid #cbd5e1; border-radius:8px; max-height:220px; overflow-y:auto; box-shadow:0 12px 24px rgba(15,23,42,0.14); margin-top:2px;"></div>
+                </div>
+                <div style="position:relative;">
+                    <label style="display:block; font-size:11.5px; font-weight:700; color:#475569; margin-bottom:3px;">Cliente (opcional — vazio = Global)</label>
+                    <input type="hidden" id="ia-alias-parceiro-id">
+                    <input type="text" id="ia-alias-parceiro-search" class="form-control" placeholder="Global (todos os clientes)" autocomplete="off" style="font-size:12.5px;" oninput="searchAliasPartners(this.value)" onfocus="searchAliasPartners(this.value)">
+                    <div id="ia-alias-parceiro-dd" style="display:none; position:absolute; left:0; right:0; top:100%; z-index:40; background:#fff; border:1px solid #cbd5e1; border-radius:8px; max-height:200px; overflow-y:auto; box-shadow:0 12px 24px rgba(15,23,42,0.14); margin-top:2px;"></div>
+                </div>
+                <button type="button" id="btn-add-ia-alias" class="btn btn-primary" style="font-weight:700; font-size:12.5px; padding:8px 14px; white-space:nowrap;" onclick="createManualAiAlias()">+ Cadastrar Apelido</button>
+            </div>
+        </div>
+
+        <!-- Filtros & Tabela -->
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
+            <input type="text" id="ia-alias-filter-search" class="form-control" placeholder="Filtrar por termo, produto ou cliente..." style="max-width:300px; font-size:12.5px;" oninput="debounceLoadAiAliases()">
+            <select id="ia-alias-filter-origem" class="form-control" style="max-width:160px; font-size:12.5px;" onchange="loadAiAliases()">
+                <option value="">Todas as origens</option>
+                <option value="AUTO">Automático</option>
+                <option value="MANUAL">Manual</option>
+            </select>
+            <select id="ia-alias-filter-escopo" class="form-control" style="max-width:160px; font-size:12.5px;" onchange="loadAiAliases()">
+                <option value="">Todos os escopos</option>
+                <option value="global">Global</option>
+                <option value="cliente">Por cliente</option>
+            </select>
+            <button type="button" class="btn btn-outline" style="font-size:12px; padding:6px 12px;" onclick="loadAiAliases()">↻ Atualizar</button>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table-premium" style="font-size:12.5px;">
+                <thead>
+                    <tr>
+                        <th>Termo</th>
+                        <th>Produto Vinculado</th>
+                        <th>Escopo</th>
+                        <th>Origem</th>
+                        <th style="text-align:center;">Confirmações</th>
+                        <th style="text-align:center;">Ações</th>
+                    </tr>
+                </thead>
+                <tbody id="ia-aliases-tbody">
+                    <tr><td colspan="6" style="text-align:center; color:#64748b; padding:18px;">Carregando apelidos...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
 </div>
 
 <!-- Container for any custom/dynamic unknown parameters -->
@@ -974,6 +1059,16 @@
         loadParameters();
         loadPrecadastroTermsAndSettings();
         loadAiAssistantSettings();
+        loadAiAliases();
+
+        document.addEventListener('click', (e) => {
+            const pDd = document.getElementById('ia-alias-produto-dd');
+            const pInp = document.getElementById('ia-alias-produto-search');
+            if (pDd && pInp && !pDd.contains(e.target) && e.target !== pInp) pDd.style.display = 'none';
+            const cDd = document.getElementById('ia-alias-parceiro-dd');
+            const cInp = document.getElementById('ia-alias-parceiro-search');
+            if (cDd && cInp && !cDd.contains(e.target) && e.target !== cInp) cDd.style.display = 'none';
+        });
     });
 
     // Switch between the 4 thematic sections
@@ -1584,6 +1679,10 @@
             const d = json.data;
             document.getElementById('ia-cfg-ativo').value = d.ativo ? '1' : '0';
             document.getElementById('ia-cfg-limite').value = d.limite_diario_usuario || 60;
+            const apAtivoEl = document.getElementById('ia-cfg-apelidos-ativo');
+            const apMinEl = document.getElementById('ia-cfg-apelidos-min');
+            if (apAtivoEl) apAtivoEl.value = (d.apelidos_ativo !== false) ? '1' : '0';
+            if (apMinEl) apMinEl.value = d.apelidos_min_confirmacoes || 2;
             ['texto', 'foto', 'pdf', 'audio'].forEach(tipo => {
                 const rt = d.roteamento?.[tipo] || {};
                 const provEl = document.getElementById(`ia-rt-${tipo}-prov`);
@@ -1609,6 +1708,8 @@
             const payload = {
                 ativo: document.getElementById('ia-cfg-ativo').value === '1',
                 limite_diario_usuario: parseInt(document.getElementById('ia-cfg-limite').value, 10) || 60,
+                apelidos_ativo: document.getElementById('ia-cfg-apelidos-ativo').value === '1',
+                apelidos_min_confirmacoes: parseInt(document.getElementById('ia-cfg-apelidos-min').value, 10) || 2,
                 roteamento: {
                     texto: { provedor: document.getElementById('ia-rt-texto-prov').value, modelo: document.getElementById('ia-rt-texto-mod').value.trim() || 'gemini-3.5-flash-lite' },
                     foto: { provedor: document.getElementById('ia-rt-foto-prov').value, modelo: document.getElementById('ia-rt-foto-mod').value.trim() || 'gemini-3.5-flash-lite' },
@@ -1674,6 +1775,183 @@
             showToast(json.message || 'Teste finalizado.', json.success ? 'success' : 'error');
         } catch (e) {
             showToast('Erro de conexão ao testar provedor.', 'error');
+        }
+    }
+
+    let iaAliasFilterTimer = null;
+    let iaAliasProdTimer = null;
+    let iaAliasParcTimer = null;
+
+    function iaEsc(s) {
+        return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function debounceLoadAiAliases() {
+        clearTimeout(iaAliasFilterTimer);
+        iaAliasFilterTimer = setTimeout(loadAiAliases, 240);
+    }
+
+    async function loadAiAliases() {
+        const tbody = document.getElementById('ia-aliases-tbody');
+        if (!tbody) return;
+        const search = document.getElementById('ia-alias-filter-search')?.value.trim() || '';
+        const origem = document.getElementById('ia-alias-filter-origem')?.value || '';
+        const escopo = document.getElementById('ia-alias-filter-escopo')?.value || '';
+        try {
+            const qs = new URLSearchParams({ search, origem, escopo }).toString();
+            const res = await fetch(`{{ url('/api/v1/assistente-ia/apelidos') }}?${qs}`);
+            if (!res.ok) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#94a3b8; padding:16px;">Acesso restrito ou erro ao carregar.</td></tr>';
+                return;
+            }
+            const json = await res.json();
+            const rows = json.data || [];
+            if (rows.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b; padding:18px;">Nenhum apelido cadastrado ou aprendido ainda.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = rows.map(a => {
+                const prodTxt = a.produto ? `[${iaEsc(a.produto.codigo_sankhya)}] ${iaEsc(a.produto.descricao)}` : `#${a.produto_id}`;
+                const escTxt = a.parceiro ? `Cliente: ${iaEsc(a.parceiro.razao_social)}` : 'Global';
+                const origBadge = a.origem === 'MANUAL'
+                    ? '<span style="background:#dbeafe; color:#1e40af; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">Manual</span>'
+                    : '<span style="background:#d1fae5; color:#065f46; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">Automático</span>';
+                return `
+                    <tr>
+                        <td><strong>${iaEsc(a.termo_original)}</strong><div style="font-size:10.5px; color:#64748b;">norm: ${iaEsc(a.termo_normalizado)}</div></td>
+                        <td>${prodTxt}</td>
+                        <td>${escTxt}</td>
+                        <td>${origBadge}</td>
+                        <td style="text-align:center; font-weight:700;">${a.vezes_confirmado}×</td>
+                        <td style="text-align:center;">
+                            <button type="button" class="btn btn-outline" style="padding:3px 9px; font-size:11px; color:#dc2626; border-color:#fecaca;" onclick="deleteAiAlias(${a.id})">Excluir</button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        } catch (e) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#dc2626; padding:16px;">Erro de conexão ao carregar apelidos.</td></tr>';
+        }
+    }
+
+    function searchAliasProducts(q) {
+        clearTimeout(iaAliasProdTimer);
+        document.getElementById('ia-alias-produto-id').value = '';
+        const dd = document.getElementById('ia-alias-produto-dd');
+        iaAliasProdTimer = setTimeout(async () => {
+            try {
+                const res = await fetch(`{{ url('/api/v1/produtos') }}?search=${encodeURIComponent((q || '').trim())}&limit=15`);
+                const json = await res.json();
+                const list = json.data || [];
+                if (list.length === 0) {
+                    dd.innerHTML = '<div style="padding:8px 10px; font-size:12px; color:#94a3b8;">Nenhum produto encontrado.</div>';
+                } else {
+                    dd.innerHTML = list.map(p => `
+                        <div style="padding:8px 10px; font-size:12px; border-bottom:1px solid #f1f5f9; cursor:pointer;"
+                             onmouseover="this.style.background='#f0f9ff'" onmouseout="this.style.background='#fff'"
+                             onclick="pickAliasProduct(${p.id}, '[${iaEsc(p.codigo_sankhya)}] ${iaEsc(p.descricao).replace(/'/g, '')}')">
+                            <strong>[${iaEsc(p.codigo_sankhya)}]</strong> ${iaEsc(p.descricao)}
+                        </div>
+                    `).join('');
+                }
+                dd.style.display = 'block';
+            } catch (e) {}
+        }, 220);
+    }
+
+    function pickAliasProduct(id, label) {
+        document.getElementById('ia-alias-produto-id').value = id;
+        document.getElementById('ia-alias-produto-search').value = label;
+        document.getElementById('ia-alias-produto-dd').style.display = 'none';
+    }
+
+    function searchAliasPartners(q) {
+        clearTimeout(iaAliasParcTimer);
+        if (!String(q || '').trim()) {
+            document.getElementById('ia-alias-parceiro-id').value = '';
+        }
+        const dd = document.getElementById('ia-alias-parceiro-dd');
+        iaAliasParcTimer = setTimeout(async () => {
+            try {
+                const res = await fetch(`{{ url('/api/v1/clientes') }}?search=${encodeURIComponent((q || '').trim())}&status=ativo&limit=15`);
+                const json = await res.json();
+                const list = json.data || [];
+                const globalOpt = `<div style="padding:8px 10px; font-size:12px; font-weight:700; color:#065f46; border-bottom:1px solid #e2e8f0; cursor:pointer;" onclick="pickAliasPartner('', 'Global (todos os clientes)')">🌐 Global (todos os clientes)</div>`;
+                dd.innerHTML = globalOpt + list.map(c => `
+                    <div style="padding:8px 10px; font-size:12px; border-bottom:1px solid #f1f5f9; cursor:pointer;"
+                         onmouseover="this.style.background='#f0f9ff'" onmouseout="this.style.background='#fff'"
+                         onclick="pickAliasPartner(${c.id}, '${iaEsc(c.razao_social).replace(/'/g, '')}')">
+                        ${iaEsc(c.razao_social)}
+                    </div>
+                `).join('');
+                dd.style.display = 'block';
+            } catch (e) {}
+        }, 220);
+    }
+
+    function pickAliasPartner(id, label) {
+        document.getElementById('ia-alias-parceiro-id').value = id;
+        document.getElementById('ia-alias-parceiro-search').value = id ? label : '';
+        document.getElementById('ia-alias-parceiro-dd').style.display = 'none';
+    }
+
+    async function createManualAiAlias() {
+        const termo = document.getElementById('ia-alias-termo').value.trim();
+        const produtoId = parseInt(document.getElementById('ia-alias-produto-id').value, 10);
+        const parceiroRaw = document.getElementById('ia-alias-parceiro-id').value;
+        const parceiroId = parceiroRaw ? parseInt(parceiroRaw, 10) : null;
+
+        if (termo.length < 3) {
+            showToast('Informe um termo com pelo menos 3 caracteres.', 'warning');
+            return;
+        }
+        if (!produtoId) {
+            showToast('Selecione um produto na lista de busca.', 'warning');
+            return;
+        }
+
+        const btn = document.getElementById('btn-add-ia-alias');
+        btn.disabled = true;
+        try {
+            const res = await fetch("{{ url('/api/v1/assistente-ia/apelidos') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                },
+                body: JSON.stringify({ termo, produto_id: produtoId, parceiro_id: parceiroId })
+            });
+            const json = await res.json();
+            showToast(json.message || 'Operação concluída.', json.success ? 'success' : 'error');
+            if (json.success) {
+                document.getElementById('ia-alias-termo').value = '';
+                document.getElementById('ia-alias-produto-id').value = '';
+                document.getElementById('ia-alias-produto-search').value = '';
+                document.getElementById('ia-alias-parceiro-id').value = '';
+                document.getElementById('ia-alias-parceiro-search').value = '';
+                loadAiAliases();
+            }
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function deleteAiAlias(aliasId) {
+        if (!confirm('Deseja realmente remover este apelido do dicionário da IA?')) return;
+        try {
+            const res = await fetch(`{{ url('/api/v1/assistente-ia/apelidos') }}/${aliasId}`, {
+                method: 'DELETE',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                }
+            });
+            const json = await res.json();
+            showToast(json.message || 'Operação concluída.', json.success ? 'success' : 'error');
+            if (json.success) loadAiAliases();
+        } catch (e) {
+            showToast('Erro de conexão ao remover apelido.', 'error');
         }
     }
 </script>

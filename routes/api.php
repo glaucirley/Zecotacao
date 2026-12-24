@@ -140,10 +140,13 @@ Route::prefix('v1')->group(function () {
             Route::post('/precadastros/{id}/devolver', [PartnerPreRegistrationController::class, 'devolver']);
             Route::post('/precadastros/{id}/recusar', [PartnerPreRegistrationController::class, 'recusar']);
 
-            // 15. Embedded AI Quote Assistant (Homologação - Entregas 1 e 2)
+            // 15. Embedded AI Quote Assistant (Homologação - Entregas 1, 2 e 4)
             Route::get('/assistente-ia/configuracoes', [AiQuoteAssistantController::class, 'getConfig']);
             Route::post('/assistente-ia/configuracoes', [AiQuoteAssistantController::class, 'saveConfig']);
             Route::post('/assistente-ia/testar-provedor', [AiQuoteAssistantController::class, 'testProvider']);
+            Route::get('/assistente-ia/apelidos', [AiQuoteAssistantController::class, 'listAliases']);
+            Route::post('/assistente-ia/apelidos', [AiQuoteAssistantController::class, 'storeAlias']);
+            Route::delete('/assistente-ia/apelidos/{aliasId}', [AiQuoteAssistantController::class, 'deleteAlias']);
             Route::get('/assistente-ia/meta', [AiQuoteAssistantController::class, 'meta']);
             Route::get('/assistente-ia/sessao-ativa', [AiQuoteAssistantController::class, 'activeSession']);
             Route::post('/assistente-ia/sessoes', [AiQuoteAssistantController::class, 'createSession']);

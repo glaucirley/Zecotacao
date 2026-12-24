@@ -18,10 +18,14 @@ class AiCatalogMatcherService
     public const STATUS_NAO_ENCONTRADO = 'NAO_ENCONTRADO';
 
     protected RestricaoComercialService $restricaoService;
+    protected AiAliasDictionaryService $aliasService;
 
-    public function __construct(RestricaoComercialService $restricaoService)
-    {
+    public function __construct(
+        RestricaoComercialService $restricaoService,
+        AiAliasDictionaryService $aliasService
+    ) {
         $this->restricaoService = $restricaoService;
+        $this->aliasService = $aliasService;
     }
 
     /**
@@ -67,6 +71,24 @@ class AiCatalogMatcherService
 
             $candidates = $this->findCandidates($termo, $codCitado, $rawItem['marca_citada'] ?? null);
 
+            $aliasInfo = ($codCitado === null)
+                ? $this->aliasService->lookupForTerm($termo, $parceiro->id)
+                : [
+                    'auto_product_id' => null,
+                    'auto_label' => null,
+                    'all_product_ids' => [],
+                    'boost_by_product_id' => [],
+                ];
+
+            if (!empty($aliasInfo['all_product_ids'])) {
+                $existingIds = $candidates->pluck('id')->all();
+                $missingIds = array_values(array_diff($aliasInfo['all_product_ids'], $existingIds));
+                if (!empty($missingIds)) {
+                    $aliasProducts = Produto::where('ativo', true)->whereIn('id', $missingIds)->get();
+                    $candidates = $candidates->concat($aliasProducts)->unique('id')->values();
+                }
+            }
+
             if ($candidates->isEmpty()) {
                 $matched[] = [
                     'uid' => (string) Str::uuid(),
@@ -90,8 +112,17 @@ class AiCatalogMatcherService
             $scored = [];
             foreach ($candidates as $prod) {
                 $scoreInfo = $this->scoreProduct($prod, $termo, $codCitado, $medidaCitada, $rawItem['marca_citada'] ?? null);
-                if ($scoreInfo['score'] < 30) {
+                $aliasMeta = $aliasInfo['boost_by_product_id'][$prod->id] ?? null;
+
+                if ($aliasMeta === null && $scoreInfo['score'] < 30) {
                     continue;
+                }
+
+                $finalScore = $scoreInfo['score'];
+                $finalConflito = $scoreInfo['conflito_medida'];
+                if ($aliasMeta !== null) {
+                    $finalScore = min(99, max(62, $scoreInfo['score'] + $aliasMeta['bonus']));
+                    $finalConflito = false;
                 }
 
                 $formatted = $this->formatCandidate(
@@ -100,13 +131,33 @@ class AiCatalogMatcherService
                     $priceMaps,
                     $acrescimoUnit,
                     $restrictedMap,
-                    $scoreInfo['score'],
-                    $scoreInfo['conflito_medida']
+                    $finalScore,
+                    $finalConflito
                 );
+                if ($aliasMeta !== null) {
+                    $formatted['origem_apelido'] = $aliasMeta['label'];
+                    $formatted['apelido_confirmacoes'] = $aliasMeta['vezes'];
+                    $formatted['apelido_prioridade'] = $aliasMeta['priority'];
+                } else {
+                    $formatted['origem_apelido'] = null;
+                    $formatted['apelido_confirmacoes'] = 0;
+                    $formatted['apelido_prioridade'] = 0;
+                }
                 $scored[] = $formatted;
             }
 
-            usort($scored, fn($a, $b) => $b['score'] <=> $a['score']);
+            $autoAliasProdId = $aliasInfo['auto_product_id'];
+            usort($scored, function ($a, $b) use ($autoAliasProdId) {
+                $aAuto = ($autoAliasProdId !== null && (int) $a['produto_id'] === (int) $autoAliasProdId) ? 1 : 0;
+                $bAuto = ($autoAliasProdId !== null && (int) $b['produto_id'] === (int) $autoAliasProdId) ? 1 : 0;
+                if ($aAuto !== $bAuto) {
+                    return $bAuto <=> $aAuto;
+                }
+                if (($a['apelido_prioridade'] ?? 0) !== ($b['apelido_prioridade'] ?? 0)) {
+                    return ($b['apelido_prioridade'] ?? 0) <=> ($a['apelido_prioridade'] ?? 0);
+                }
+                return $b['score'] <=> $a['score'];
+            });
             $topOptions = array_slice($scored, 0, 5);
 
             if (empty($topOptions)) {
@@ -128,7 +179,14 @@ class AiCatalogMatcherService
             $best = $topOptions[0];
             $secondScore = isset($topOptions[1]) ? (int) $topOptions[1]['score'] : 0;
             $isExactCode = ($codCitado !== null && ltrim((string) $best['codigo_sankhya'], '0') === ltrim($codCitado, '0'));
-            $isHighConfidence = $isExactCode || ($best['score'] >= 82 && ($best['score'] - $secondScore) >= 12 && !$best['conflito_medida']);
+            $resolvedByAlias = ($autoAliasProdId !== null && (int) $best['produto_id'] === (int) $autoAliasProdId);
+            $hasCompetingAliases = count($aliasInfo['boost_by_product_id']) >= 2 && !$resolvedByAlias;
+
+            if ($hasCompetingAliases && !$isExactCode) {
+                $isHighConfidence = false;
+            } else {
+                $isHighConfidence = $isExactCode || $resolvedByAlias || ($best['score'] >= 82 && ($best['score'] - $secondScore) >= 12 && !$best['conflito_medida']);
+            }
 
             if ($isHighConfidence) {
                 if (!empty($best['bloqueado_restricao'])) {
@@ -143,6 +201,8 @@ class AiCatalogMatcherService
                         'produto_selecionado' => $best,
                         'opcoes' => array_slice($topOptions, 1, 4),
                         'preco_unit_proposto' => null,
+                        'resolvido_por_apelido' => $resolvedByAlias,
+                        'origem_apelido' => $resolvedByAlias ? $aliasInfo['auto_label'] : null,
                     ];
                 } elseif (!$best['cotavel_na_regiao']) {
                     $matched[] = [
@@ -156,6 +216,8 @@ class AiCatalogMatcherService
                         'produto_selecionado' => $best,
                         'opcoes' => array_slice($topOptions, 1, 4),
                         'preco_unit_proposto' => null,
+                        'resolvido_por_apelido' => $resolvedByAlias,
+                        'origem_apelido' => $resolvedByAlias ? $aliasInfo['auto_label'] : null,
                     ];
                 } else {
                     $matched[] = [
@@ -169,12 +231,16 @@ class AiCatalogMatcherService
                         'produto_selecionado' => $best,
                         'opcoes' => $topOptions,
                         'preco_unit_proposto' => $best['preco_inicial'],
+                        'resolvido_por_apelido' => $resolvedByAlias,
+                        'origem_apelido' => $resolvedByAlias ? $aliasInfo['auto_label'] : null,
                     ];
                 }
             } else {
-                $motivo = $best['conflito_medida']
-                    ? 'Encontrei opções parecidas, mas a medida/apresentação pode divergir. Escolha a opção correta.'
-                    : 'Mais de uma opção parecida no catálogo. Escolha qual produto deseja cotar.';
+                $motivo = $hasCompetingAliases
+                    ? 'Este termo já foi associado a mais de um produto. As opções mais usadas estão no topo — escolha a correta.'
+                    : ($best['conflito_medida']
+                        ? 'Encontrei opções parecidas, mas a medida/apresentação pode divergir. Escolha a opção correta.'
+                        : 'Mais de uma opção parecida no catálogo. Escolha qual produto deseja cotar.');
 
                 $matched[] = [
                     'uid' => (string) Str::uuid(),
@@ -187,6 +253,8 @@ class AiCatalogMatcherService
                     'produto_selecionado' => null,
                     'opcoes' => $topOptions,
                     'preco_unit_proposto' => null,
+                    'resolvido_por_apelido' => false,
+                    'origem_apelido' => null,
                 ];
             }
         }

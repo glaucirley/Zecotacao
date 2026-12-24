@@ -1310,10 +1310,13 @@
                     const priceText = op.cotavel_na_regiao
                         ? `<strong>R$ ${money(op.preco_minimo)}</strong><span>${esc(op.unidade || 'UN')}</span>`
                         : `<strong style="color:#dc2626; font-size:10.5px;">Indisp.</strong><span>${esc(op.unidade || '')}</span>`;
+                    const aliasBadge = op.origem_apelido
+                        ? `<span style="display:inline-block; margin-left:5px; font-size:9.5px; font-weight:700; color:#92400e; background:#fef3c7; border:1px solid #fde68a; border-radius:999px; padding:1px 6px; vertical-align:middle;">⭐ ${esc(op.origem_apelido)}</span>`
+                        : '';
                     return `
                         <div class="aiw-corr-opt ${isSel ? 'selected' : ''} ${disabled ? 'disabled' : ''}"
                              onclick="${disabled ? `ZeAiWidget.toast('${esc(op.motivo_indisponivel || 'Indisponível').replace(/'/g, '')}', false)` : `ZeAiWidget.pickOption('${esc(it.uid)}', ${op.produto_id})`}">
-                            <div class="aiw-corr-name">${isSel ? '✓ ' : ''}${esc(op.descricao)}</div>
+                            <div class="aiw-corr-name">${isSel ? '✓ ' : ''}${esc(op.descricao)}${aliasBadge}</div>
                             <div class="aiw-corr-price">${priceText}</div>
                         </div>
                     `;
@@ -1380,7 +1383,12 @@
             return `
                 <div class="aiw-d-card">
                     <div class="aiw-d-card-top">
-                        <div class="aiw-d-name">${esc(p.descricao)}</div>
+                        <div class="aiw-d-name">
+                            ${esc(p.descricao)}
+                            ${it.resolvido_por_apelido && it.origem_apelido
+                                ? `<div style="margin-top:3px;"><span style="display:inline-block; font-size:9.5px; font-weight:700; color:#fde68a; background:rgba(245,158,11,0.18); border:1px solid rgba(251,191,36,0.35); border-radius:999px; padding:1px 6px;">⚡ ${esc(it.origem_apelido)}</span></div>`
+                                : ''}
+                        </div>
                         <button type="button" class="aiw-d-remove" onclick="ZeAiWidget.removeItem('${esc(it.uid)}')" title="Remover">&times;</button>
                     </div>
                     <div class="aiw-d-card-bottom">
@@ -1703,7 +1711,11 @@
                     renderMessages(false);
                     renderDrawer();
                     if (!isMobile()) setDrawerOpen(true);
-                    showAiwToast(`${name} adicionado à cotação.`, true, 'Tudo certo');
+                    showAiwToast(
+                        `${name} adicionado à cotação${json.apelido_aprendido ? ' (apelido salvo para próximas buscas)' : ''}.`,
+                        true,
+                        'Tudo certo'
+                    );
                 } else {
                     showAiwToast(json.message || 'Não foi possível adicionar o item.', false);
                 }

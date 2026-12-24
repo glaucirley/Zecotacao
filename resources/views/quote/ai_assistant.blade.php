@@ -975,6 +975,9 @@
                 bodyHtml = `
                     <div style="font-weight:700; color:#064e3b; font-size:13px; margin-top:4px;">
                         [${aiEscape(sel.codigo_sankhya)}] ${aiEscape(sel.descricao)}
+                        ${it.resolvido_por_apelido && it.origem_apelido
+                            ? `<span style="display:inline-block; margin-left:6px; font-size:10px; font-weight:700; color:#92400e; background:#fef3c7; border:1px solid #fde68a; border-radius:999px; padding:1px 7px;">⚡ ${aiEscape(it.origem_apelido)}</span>`
+                            : ''}
                     </div>
                     <div style="font-size:11.5px; color:#047857; margin-top:2px;">
                         Sug: R$ ${aiMoney(sel.preco_sugerido)} · Mín: R$ ${aiMoney(sel.preco_minimo)}
@@ -1003,6 +1006,9 @@
                         <div style="min-width:0; flex:1;">
                             <div style="font-weight:700; font-size:12.5px; color:#0f172a;">
                                 [${aiEscape(op.codigo_sankhya)}] ${aiEscape(op.descricao)}
+                                ${op.origem_apelido
+                                    ? `<span style="display:inline-block; margin-left:5px; font-size:10px; font-weight:700; color:#92400e; background:#fef3c7; border:1px solid #fde68a; border-radius:999px; padding:1px 6px;">⭐ ${aiEscape(op.origem_apelido)}</span>`
+                                    : ''}
                             </div>
                             <div style="font-size:11px; color:#64748b;">
                                 ${op.cotavel_na_regiao

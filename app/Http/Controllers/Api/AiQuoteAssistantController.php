@@ -9,10 +9,12 @@ use App\Models\CotacaoHistorico;
 use App\Models\CotacaoItem;
 use App\Models\IaCotacaoMensagem;
 use App\Models\IaCotacaoSessao;
+use App\Models\IaProdutoApelido;
 use App\Models\ParametroSistema;
 use App\Models\Parceiro;
 use App\Models\Produto;
 use App\Models\TabelaPrecoItem;
+use App\Services\AiAssistant\AiAliasDictionaryService;
 use App\Services\AiAssistant\AiCatalogMatcherService;
 use App\Services\AiAssistant\AiOrderExtractorRouter;
 use App\Services\QuoteWorkflowService;
@@ -32,6 +34,7 @@ class AiQuoteAssistantController extends Controller
     public function __construct(
         protected AiOrderExtractorRouter $router,
         protected AiCatalogMatcherService $matcher,
+        protected AiAliasDictionaryService $aliasService,
         protected RestricaoComercialService $restricaoService
     ) {
     }
@@ -609,9 +612,13 @@ class AiQuoteAssistantController extends Controller
             $item['qtd'] = max(1, (int) $request->input('qtd'));
         }
 
+        $apelidoAprendido = false;
         if ($request->filled('produto_id')) {
+            $novoProdId = (int) $request->input('produto_id');
+            $prevLearnedProdId = !empty($item['apelido_aprendido_produto_id']) ? (int) $item['apelido_aprendido_produto_id'] : null;
+
             $hydrated = $this->matcher->hydrateSelectedProduct(
-                (int) $request->input('produto_id'),
+                $novoProdId,
                 $sessao->parceiro,
                 $user,
                 (int) ($item['qtd'] ?? 1),
@@ -621,6 +628,28 @@ class AiQuoteAssistantController extends Controller
             $item['motivo'] = $hydrated['motivo'];
             $item['produto_selecionado'] = $hydrated['produto_selecionado'];
             $item['preco_unit_proposto'] = $hydrated['preco_unit_proposto'];
+
+            if ($hydrated['status'] === AiCatalogMatcherService::STATUS_ENCONTRADO) {
+                $termoAprendizado = trim((string) ($item['termo_produto'] ?? ''));
+                if ($termoAprendizado !== '') {
+                    if ($prevLearnedProdId && $prevLearnedProdId !== $novoProdId) {
+                        $this->aliasService->revertAutoSelection($termoAprendizado, $prevLearnedProdId, $sessao->parceiro_id);
+                    }
+                    if ($prevLearnedProdId !== $novoProdId) {
+                        $savedAliases = $this->aliasService->learnFromSelection(
+                            $termoAprendizado,
+                            $novoProdId,
+                            $sessao->parceiro_id,
+                            $user->id,
+                            IaProdutoApelido::ORIGEM_AUTO
+                        );
+                        if (!empty($savedAliases)) {
+                            $item['apelido_aprendido_produto_id'] = $novoProdId;
+                            $apelidoAprendido = true;
+                        }
+                    }
+                }
+            }
         } elseif ($request->filled('preco_unit_proposto') && $item['status'] === AiCatalogMatcherService::STATUS_ENCONTRADO) {
             $novoPreco = round((float) $request->input('preco_unit_proposto'), 2);
             if ($novoPreco > 0) {
@@ -634,6 +663,7 @@ class AiQuoteAssistantController extends Controller
 
         return response()->json([
             'success' => true,
+            'apelido_aprendido' => $apelidoAprendido,
             'data' => $this->formatSessionPayload($sessao),
         ]);
     }
@@ -949,6 +979,8 @@ class AiQuoteAssistantController extends Controller
         $validator = Validator::make($request->all(), [
             'ativo' => 'required|boolean',
             'limite_diario_usuario' => 'required|integer|min:1|max:5000',
+            'apelidos_ativo' => 'nullable|boolean',
+            'apelidos_min_confirmacoes' => 'nullable|integer|min:1|max:20',
             'roteamento' => 'required|array',
             'roteamento.texto.provedor' => 'required|in:simulado,gemini,openai,claude',
             'roteamento.texto.modelo' => 'required|string|max:80',
@@ -978,6 +1010,19 @@ class AiQuoteAssistantController extends Controller
             ['chave' => 'ASSISTENTE_IA_LIMITE_DIARIO_USUARIO'],
             ['valor' => (string) (int) $request->input('limite_diario_usuario'), 'descricao' => 'Limite diário de mensagens IA por usuário', 'tipo' => 'numero', 'editavel_por' => 'administrador']
         );
+
+        if ($request->has('apelidos_ativo')) {
+            ParametroSistema::updateOrCreate(
+                ['chave' => 'ASSISTENTE_IA_APELIDOS_ATIVO'],
+                ['valor' => $request->boolean('apelidos_ativo') ? 'true' : 'false', 'descricao' => 'Habilita o Dicionário de Apelidos do Assistente de IA', 'tipo' => 'booleano', 'editavel_por' => 'administrador']
+            );
+        }
+        if ($request->filled('apelidos_min_confirmacoes')) {
+            ParametroSistema::updateOrCreate(
+                ['chave' => 'ASSISTENTE_IA_APELIDOS_MIN_CONFIRMACOES'],
+                ['valor' => (string) max(1, min(20, (int) $request->input('apelidos_min_confirmacoes'))), 'descricao' => 'Mínimo de confirmações globais para apelido automático', 'tipo' => 'numero', 'editavel_por' => 'administrador']
+            );
+        }
 
         foreach (AiOrderExtractorRouter::VALID_TYPES as $tipo) {
             $prefix = 'ASSISTENTE_IA_' . strtoupper($tipo);
@@ -1036,6 +1081,141 @@ class AiQuoteAssistantController extends Controller
         );
 
         return response()->json($result, $result['success'] ? 200 : 422);
+    }
+
+    public function listAliases(Request $request)
+    {
+        $user = Auth::user();
+        if (!$user || (!$user->isAdministrador() && !$user->isDiretor())) {
+            return response()->json(['success' => false, 'message' => 'Acesso restrito a administradores e diretores.'], 403);
+        }
+
+        $query = IaProdutoApelido::with([
+            'produto:id,codigo_sankhya,descricao,unidade',
+            'parceiro:id,codigo_sankhya,razao_social',
+            'ultimoUsuario:id,nome',
+        ]);
+
+        $search = trim((string) $request->query('search', ''));
+        if ($search !== '') {
+            $norm = $this->aliasService->normalizeTerm($search);
+            $likeRaw = '%' . $search . '%';
+            $likeNorm = '%' . ($norm ?: $search) . '%';
+            $query->where(function ($q) use ($likeRaw, $likeNorm) {
+                $q->where('termo_normalizado', 'like', $likeNorm)
+                  ->orWhere('termo_original', 'like', $likeRaw)
+                  ->orWhereHas('produto', fn($pq) => $pq->where('descricao', 'like', $likeRaw)->orWhere('codigo_sankhya', 'like', $likeRaw))
+                  ->orWhereHas('parceiro', fn($cq) => $cq->where('razao_social', 'like', $likeRaw));
+            });
+        }
+
+        $origem = strtoupper(trim((string) $request->query('origem', '')));
+        if (in_array($origem, [IaProdutoApelido::ORIGEM_AUTO, IaProdutoApelido::ORIGEM_MANUAL], true)) {
+            $query->where('origem', $origem);
+        }
+
+        $escopo = strtolower(trim((string) $request->query('escopo', '')));
+        if ($escopo === 'global') {
+            $query->whereNull('parceiro_id');
+        } elseif ($escopo === 'cliente') {
+            $query->whereNotNull('parceiro_id');
+        }
+
+        $rows = $query->orderByDesc('ultimo_uso_em')
+            ->orderByDesc('vezes_confirmado')
+            ->limit(100)
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => $rows->map(fn(IaProdutoApelido $a) => [
+                'id' => $a->id,
+                'termo_normalizado' => $a->termo_normalizado,
+                'termo_original' => $a->termo_original,
+                'produto_id' => $a->produto_id,
+                'produto' => $a->produto ? [
+                    'id' => $a->produto->id,
+                    'codigo_sankhya' => $a->produto->codigo_sankhya,
+                    'descricao' => $a->produto->descricao,
+                    'unidade' => $a->produto->unidade,
+                ] : null,
+                'parceiro_id' => $a->parceiro_id,
+                'parceiro' => $a->parceiro ? [
+                    'id' => $a->parceiro->id,
+                    'codigo_sankhya' => $a->parceiro->codigo_sankhya,
+                    'razao_social' => $a->parceiro->razao_social,
+                ] : null,
+                'escopo_chave' => $a->escopo_chave,
+                'origem' => $a->origem,
+                'vezes_confirmado' => $a->vezes_confirmado,
+                'ultimo_usuario' => $a->ultimoUsuario?->nome,
+                'ultimo_uso_em' => $a->ultimo_uso_em?->toIso8601String(),
+                'ativo' => $a->ativo,
+            ])->values(),
+        ]);
+    }
+
+    public function storeAlias(Request $request)
+    {
+        $user = Auth::user();
+        if (!$user || (!$user->isAdministrador() && !$user->isDiretor())) {
+            return response()->json(['success' => false, 'message' => 'Acesso restrito a administradores e diretores.'], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'termo' => 'required|string|min:3|max:180',
+            'produto_id' => 'required|integer|exists:produtos,id',
+            'parceiro_id' => 'nullable|integer|exists:parceiros,id',
+        ], [
+            'termo.required' => 'Informe o apelido ou termo usado pelo cliente.',
+            'termo.min' => 'O termo deve ter pelo menos 3 caracteres.',
+            'produto_id.required' => 'Selecione um produto do catálogo.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        $termo = trim((string) $request->input('termo'));
+        $norm = $this->aliasService->normalizeTerm($termo);
+        if (!$this->aliasService->isValidTerm($norm)) {
+            return response()->json(['success' => false, 'message' => 'Informe um termo com pelo menos 3 caracteres e não apenas números.'], 422);
+        }
+
+        $saved = $this->aliasService->learnFromSelection(
+            $termo,
+            (int) $request->input('produto_id'),
+            $request->filled('parceiro_id') ? (int) $request->input('parceiro_id') : null,
+            $user->id,
+            IaProdutoApelido::ORIGEM_MANUAL
+        );
+
+        $alias = $saved[0] ?? null;
+        if ($alias) {
+            $alias->load(['produto:id,codigo_sankhya,descricao,unidade', 'parceiro:id,codigo_sankhya,razao_social']);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Apelido cadastrado com sucesso!',
+            'data' => $alias,
+        ], 201);
+    }
+
+    public function deleteAlias(int $aliasId)
+    {
+        $user = Auth::user();
+        if (!$user || (!$user->isAdministrador() && !$user->isDiretor())) {
+            return response()->json(['success' => false, 'message' => 'Acesso restrito a administradores e diretores.'], 403);
+        }
+
+        $alias = IaProdutoApelido::findOrFail($aliasId);
+        $alias->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Apelido removido com sucesso.',
+        ]);
     }
 
     protected function ensureAssistantAccess()
