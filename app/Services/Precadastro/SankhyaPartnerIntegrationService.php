@@ -36,15 +36,16 @@ class SankhyaPartnerIntegrationService
 
     public function getConfigPublica(): array
     {
-        $encryptedPass = (string) ParametroSistema::getVal('SANKHYA_WRITE_DB_PASS', '');
+        $host = trim((string) ParametroSistema::getVal('SANKHYA_DB_HOST', ''));
+        $user = trim((string) ParametroSistema::getVal('SANKHYA_DB_USER', ''));
+        $pass = (string) ParametroSistema::getVal('SANKHYA_DB_PASS', '');
+        $connTipo = (string) ParametroSistema::getVal('SANKHYA_CONN_TIPO', 'DIRETO');
+        $principalOk = (($connTipo === 'SSH_TUNNEL' || $host !== '') && $user !== '' && $pass !== '');
+
         return [
             'sankhya_modo' => $this->getModo(),
             'sankhya_procedure' => $this->getProcedureName(),
-            'write_host' => (string) ParametroSistema::getVal('SANKHYA_WRITE_DB_HOST', ''),
-            'write_port' => (string) ParametroSistema::getVal('SANKHYA_WRITE_DB_PORT', ''),
-            'write_db_name' => (string) ParametroSistema::getVal('SANKHYA_WRITE_DB_NAME', ''),
-            'write_user' => (string) ParametroSistema::getVal('SANKHYA_WRITE_DB_USER', ''),
-            'write_pass_configurada' => $encryptedPass !== '',
+            'conexao_principal_configurada' => $principalOk,
             'sql_script_path' => 'docs/sankhya/AD_STP_ZC_INSERE_PARCEIRO.sql',
         ];
     }
@@ -52,49 +53,38 @@ class SankhyaPartnerIntegrationService
     public function connectWrite(?array $overrides = null): \PDO
     {
         $tipo = (string) ParametroSistema::getVal('SANKHYA_CONN_TIPO', 'DIRETO');
-        $overrideHost = trim((string) ($overrides['write_host'] ?? ''));
-        $overridePort = trim((string) ($overrides['write_port'] ?? ''));
-        $overrideName = trim((string) ($overrides['write_db_name'] ?? ''));
-        $overrideUser = trim((string) ($overrides['write_user'] ?? ''));
-        $overridePass = (string) ($overrides['write_pass'] ?? '');
 
-        if ($tipo === 'SSH_TUNNEL' && $overrideHost === '') {
+        // Reutiliza diretamente a conexão principal configurada em Parâmetros > Integração Sankhya ERP
+        // (mantém fallback opcional apenas se SANKHYA_WRITE_DB_* tiver sido preenchido manualmente no banco)
+        $writeHost = trim((string) ParametroSistema::getVal('SANKHYA_WRITE_DB_HOST', ''));
+        $writePort = trim((string) ParametroSistema::getVal('SANKHYA_WRITE_DB_PORT', ''));
+        $writeName = trim((string) ParametroSistema::getVal('SANKHYA_WRITE_DB_NAME', ''));
+        $writeUser = trim((string) ParametroSistema::getVal('SANKHYA_WRITE_DB_USER', ''));
+        $writePassEnc = (string) ParametroSistema::getVal('SANKHYA_WRITE_DB_PASS', '');
+
+        if ($tipo === 'SSH_TUNNEL' && $writeHost === '') {
             $host = '127.0.0.1';
         } else {
-            $host = $overrideHost !== ''
-                ? $overrideHost
-                : (trim((string) ParametroSistema::getVal('SANKHYA_WRITE_DB_HOST', '')) ?: trim((string) ParametroSistema::getVal('SANKHYA_DB_HOST', '')));
+            $host = $writeHost !== '' ? $writeHost : trim((string) ParametroSistema::getVal('SANKHYA_DB_HOST', ''));
         }
 
-        $port = $overridePort !== ''
-            ? $overridePort
-            : (trim((string) ParametroSistema::getVal('SANKHYA_WRITE_DB_PORT', '')) ?: trim((string) ParametroSistema::getVal('SANKHYA_DB_PORT', '1521')));
+        $port = $writePort !== '' ? $writePort : trim((string) ParametroSistema::getVal('SANKHYA_DB_PORT', '1521'));
+        $serviceName = $writeName !== '' ? $writeName : trim((string) ParametroSistema::getVal('SANKHYA_DB_NAME', ''));
+        $user = $writeUser !== '' ? $writeUser : trim((string) ParametroSistema::getVal('SANKHYA_DB_USER', ''));
+        $encryptedPass = $writePassEnc !== '' ? $writePassEnc : (string) ParametroSistema::getVal('SANKHYA_DB_PASS', '');
 
-        $serviceName = $overrideName !== ''
-            ? $overrideName
-            : (trim((string) ParametroSistema::getVal('SANKHYA_WRITE_DB_NAME', '')) ?: trim((string) ParametroSistema::getVal('SANKHYA_DB_NAME', '')));
-
-        $user = $overrideUser !== ''
-            ? $overrideUser
-            : trim((string) ParametroSistema::getVal('SANKHYA_WRITE_DB_USER', ''));
-
-        if ($overridePass !== '') {
-            $password = $overridePass;
-        } else {
-            $encryptedPass = (string) ParametroSistema::getVal('SANKHYA_WRITE_DB_PASS', '');
-            $password = '';
-            if ($encryptedPass !== '') {
-                try {
-                    $password = Crypt::decryptString($encryptedPass);
-                } catch (\Throwable $e) {
-                    Log::error('SankhyaPartnerIntegrationService: falha ao descriptografar SANKHYA_WRITE_DB_PASS: ' . $e->getMessage());
-                    throw new \RuntimeException('Não foi possível descriptografar a senha da conexão de escrita do Sankhya.');
-                }
+        $password = '';
+        if ($encryptedPass !== '') {
+            try {
+                $password = Crypt::decryptString($encryptedPass);
+            } catch (\Throwable $e) {
+                Log::error('SankhyaPartnerIntegrationService: falha ao descriptografar senha Oracle: ' . $e->getMessage());
+                throw new \RuntimeException('Não foi possível descriptografar a senha do banco Sankhya.');
             }
         }
 
         if ($host === '' || $serviceName === '' || $user === '' || $password === '') {
-            throw new \RuntimeException('Configuração da conexão Oracle de escrita incompleta. Informe usuário, senha, host e serviço/SID (ex.: ZECOTACAO_INT).');
+            throw new \RuntimeException('Configuração do banco Sankhya incompleta. Configure a conexão na aba Parâmetros > Integração Sankhya ERP.');
         }
 
         if (!extension_loaded('pdo_oci')) {
@@ -111,7 +101,7 @@ class SankhyaPartnerIntegrationService
                 \PDO::ATTR_TIMEOUT => 10,
             ]);
         } catch (\PDOException $e) {
-            throw new \RuntimeException("Falha ao conectar no Oracle de escrita ({$host}:{$port}/{$serviceName}): " . $e->getMessage(), 0, $e);
+            throw new \RuntimeException("Falha ao conectar no Oracle ({$host}:{$port}/{$serviceName}): " . $e->getMessage(), 0, $e);
         }
     }
 
@@ -124,7 +114,7 @@ class SankhyaPartnerIntegrationService
                 return ['success' => false, 'message' => 'Nome de procedure inválido.'];
             }
 
-            $pdo = $this->connectWrite($overrides);
+            $pdo = $this->connectWrite();
             $pdo->query('SELECT 1 FROM DUAL')->fetch();
 
             $parts = explode('.', strtoupper($procRaw));
@@ -144,7 +134,7 @@ class SankhyaPartnerIntegrationService
             if (!$row) {
                 return [
                     'success' => false,
-                    'message' => "Conexão Oracle de escrita OK ({$lat}ms), mas a procedure '{$procRaw}' não foi encontrada ou o usuário não possui GRANT EXECUTE.",
+                    'message' => "Conexão Sankhya OK ({$lat}ms), mas a procedure '{$procRaw}' não foi encontrada ou o usuário configurado não possui GRANT EXECUTE.",
                     'latencia_ms' => $lat,
                 ];
             }
@@ -153,14 +143,14 @@ class SankhyaPartnerIntegrationService
             if ($status !== 'VALID') {
                 return [
                     'success' => false,
-                    'message' => "Conexão Oracle OK, mas a procedure {$row['OWNER']}.{$row['OBJECT_NAME']} está com status {$status}. Recompile-a no Oracle.",
+                    'message' => "Conexão Sankhya OK, mas a procedure {$row['OWNER']}.{$row['OBJECT_NAME']} está com status {$status}. Recompile-a no Oracle.",
                     'latencia_ms' => $lat,
                 ];
             }
 
             return [
                 'success' => true,
-                'message' => "Conexão Oracle de escrita OK em {$lat}ms! Procedure {$row['OWNER']}.{$row['OBJECT_NAME']} localizada e válida (nenhum dado gravado).",
+                'message' => "Conexão Sankhya OK em {$lat}ms! Procedure {$row['OWNER']}.{$row['OBJECT_NAME']} localizada e válida (nenhum dado gravado).",
                 'latencia_ms' => $lat,
                 'procedure' => "{$row['OWNER']}.{$row['OBJECT_NAME']}",
             ];

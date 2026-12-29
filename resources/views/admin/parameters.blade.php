@@ -845,37 +845,21 @@
                 <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Nome da Procedure Oracle</label>
                 <input type="text" id="pc-sankhya-procedure" class="form-control" placeholder="AD_STP_ZC_INSERE_PARCEIRO">
             </div>
-            <div>
-                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Usuário Oracle de Escrita (ex.: ZECOTACAO_INT)</label>
-                <input type="text" id="pc-sankhya-write-user" class="form-control" placeholder="ZECOTACAO_INT" autocomplete="off">
-            </div>
-            <div>
-                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">
-                    Senha do Usuário de Escrita
-                    <span id="pc-sankhya-pass-status" style="font-weight:700; font-size:11px; color:#64748b; margin-left:6px;">—</span>
-                </label>
-                <input type="password" id="pc-sankhya-write-pass" class="form-control" placeholder="Preencha apenas para definir ou alterar" autocomplete="new-password">
-            </div>
         </div>
 
-        <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px; margin-bottom:16px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:10px 14px; margin-bottom:16px; font-size:12.5px; color:#334155;">
             <div>
-                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Host Oracle (opcional — vazio herda conexão principal)</label>
-                <input type="text" id="pc-sankhya-write-host" class="form-control" placeholder="Herdar SANKHYA_DB_HOST">
+                Utiliza automaticamente a conexão Oracle configurada na aba <strong>Integração Sankhya ERP</strong>.
+                <span id="pc-sankhya-conn-status" style="margin-left:8px; font-weight:700; color:#64748b;">—</span>
             </div>
-            <div>
-                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Porta Oracle (opcional)</label>
-                <input type="text" id="pc-sankhya-write-port" class="form-control" placeholder="Herdar SANKHYA_DB_PORT">
-            </div>
-            <div>
-                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Serviço / SID Oracle (opcional)</label>
-                <input type="text" id="pc-sankhya-write-db" class="form-control" placeholder="Herdar SANKHYA_DB_NAME">
-            </div>
+            <button type="button" class="btn btn-outline" style="font-size:12px; padding:5px 10px; font-weight:600;" onclick="switchParamTab('sankhya')">
+                Revisar aba Integração Sankhya ERP ↗
+            </button>
         </div>
 
         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary" onclick="savePrecadastroSettings()" style="font-weight:700;">Salvar Integração &amp; Configurações</button>
-            <button type="button" id="btn-test-pc-sankhya" class="btn btn-outline" onclick="testPrecadastroSankhyaWrite()" style="font-weight:700;">🔌 Testar Conexão Escrita (sem gravar)</button>
+            <button type="button" class="btn btn-primary" onclick="savePrecadastroSettings()" style="font-weight:700;">Salvar Configurações &amp; Integração</button>
+            <button type="button" id="btn-test-pc-sankhya" class="btn btn-outline" onclick="testPrecadastroSankhyaWrite()" style="font-weight:700;">🔌 Validar Procedure no Sankhya (sem gravar)</button>
         </div>
     </div>
 
@@ -1500,18 +1484,10 @@
             if (modoEl && sk.sankhya_modo) modoEl.value = sk.sankhya_modo;
             const procEl = document.getElementById('pc-sankhya-procedure');
             if (procEl) procEl.value = sk.sankhya_procedure || 'AD_STP_ZC_INSERE_PARCEIRO';
-            const uEl = document.getElementById('pc-sankhya-write-user');
-            if (uEl) uEl.value = sk.write_user || '';
-            const hEl = document.getElementById('pc-sankhya-write-host');
-            if (hEl) hEl.value = sk.write_host || '';
-            const pEl = document.getElementById('pc-sankhya-write-port');
-            if (pEl) pEl.value = sk.write_port || '';
-            const dEl = document.getElementById('pc-sankhya-write-db');
-            if (dEl) dEl.value = sk.write_db_name || '';
-            const passSt = document.getElementById('pc-sankhya-pass-status');
-            if (passSt) {
-                passSt.innerText = sk.write_pass_configurada ? 'Configurada' : 'Não configurada';
-                passSt.style.color = sk.write_pass_configurada ? '#059669' : '#94a3b8';
+            const connSt = document.getElementById('pc-sankhya-conn-status');
+            if (connSt) {
+                connSt.innerText = sk.conexao_principal_configurada ? '● Conexão configurada' : '● Conexão não configurada';
+                connSt.style.color = sk.conexao_principal_configurada ? '#059669' : '#d97706';
             }
         } catch (e) {}
     }
@@ -1661,11 +1637,6 @@
                 docs_config: docsConfigEditorState,
                 sankhya_modo: document.getElementById('pc-sankhya-modo')?.value || 'SIMULADO',
                 sankhya_procedure: document.getElementById('pc-sankhya-procedure')?.value.trim() || 'AD_STP_ZC_INSERE_PARCEIRO',
-                write_user: document.getElementById('pc-sankhya-write-user')?.value.trim() || '',
-                write_pass: document.getElementById('pc-sankhya-write-pass')?.value || '',
-                write_host: document.getElementById('pc-sankhya-write-host')?.value.trim() || '',
-                write_port: document.getElementById('pc-sankhya-write-port')?.value.trim() || '',
-                write_db_name: document.getElementById('pc-sankhya-write-db')?.value.trim() || '',
             };
             const res = await fetch("{{ url('/api/v1/precadastros/configuracoes') }}", {
                 method: 'POST',
@@ -1682,14 +1653,12 @@
                 docsConfigEditorState = json.data.docs_config;
                 renderDocsConfigEditor();
             }
-            if (json.success) {
-                const pwEl = document.getElementById('pc-sankhya-write-pass');
-                if (pwEl) pwEl.value = '';
-                const passSt = document.getElementById('pc-sankhya-pass-status');
-                if (passSt && json.data?.sankhya_integracao) {
-                    const ok = Boolean(json.data.sankhya_integracao.write_pass_configurada);
-                    passSt.innerText = ok ? 'Configurada' : 'Não configurada';
-                    passSt.style.color = ok ? '#059669' : '#94a3b8';
+            if (json.success && json.data?.sankhya_integracao) {
+                const connSt = document.getElementById('pc-sankhya-conn-status');
+                if (connSt) {
+                    const ok = Boolean(json.data.sankhya_integracao.conexao_principal_configurada);
+                    connSt.innerText = ok ? '● Conexão configurada' : '● Conexão não configurada';
+                    connSt.style.color = ok ? '#059669' : '#d97706';
                 }
             }
         } finally {
@@ -1703,11 +1672,6 @@
         try {
             const payload = {
                 sankhya_procedure: document.getElementById('pc-sankhya-procedure')?.value.trim() || '',
-                write_user: document.getElementById('pc-sankhya-write-user')?.value.trim() || '',
-                write_pass: document.getElementById('pc-sankhya-write-pass')?.value || '',
-                write_host: document.getElementById('pc-sankhya-write-host')?.value.trim() || '',
-                write_port: document.getElementById('pc-sankhya-write-port')?.value.trim() || '',
-                write_db_name: document.getElementById('pc-sankhya-write-db')?.value.trim() || '',
             };
             const res = await fetch("{{ url('/api/v1/precadastros/sankhya/testar-escrita') }}", {
                 method: 'POST',
@@ -1721,7 +1685,7 @@
             const json = await res.json();
             showToast(json.message || 'Teste finalizado.', json.success ? 'success' : 'error');
         } catch (e) {
-            showToast('Erro de conexão ao testar Oracle de escrita.', 'error');
+            showToast('Erro de conexão ao validar procedure no Sankhya.', 'error');
         } finally {
             if (btn) btn.disabled = false;
         }

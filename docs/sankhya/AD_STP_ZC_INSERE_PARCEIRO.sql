@@ -255,12 +255,11 @@ END AD_STP_ZC_INSERE_PARCEIRO;
 /
 
 -- ============================================================================
--- Bloco de permissões mínimas para o usuário Oracle dedicado (executar como DBA):
+-- Bloco de permissões para o mesmo usuário Oracle configurado em
+-- Parâmetros > Integração Sankhya ERP (executar como DBA):
 --
--- CREATE USER ZECOTACAO_INT IDENTIFIED BY "TROQUE_ESTA_SENHA_FORTE";
--- GRANT CREATE SESSION TO ZECOTACAO_INT;
--- GRANT EXECUTE ON SANKHYA.AD_STP_ZC_INSERE_PARCEIRO TO ZECOTACAO_INT;
+-- GRANT EXECUTE ON SANKHYA.AD_STP_ZC_INSERE_PARCEIRO TO <USUARIO_ORACLE_DO_ZECOTACAO>;
 --
--- Observação: o teste de conexão do painel também consulta ALL_OBJECTS para
--- confirmar se a procedure existe e está VALID (visão pública padrão do Oracle).
+-- Observação: o botão "Validar Procedure no Sankhya" também consulta ALL_OBJECTS
+-- para confirmar se a procedure existe e está VALID (visão pública padrão do Oracle).
 -- ============================================================================
