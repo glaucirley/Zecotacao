@@ -122,6 +122,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/precadastros/termos', [PartnerTermController::class, 'index']);
             Route::post('/precadastros/termos', [PartnerTermController::class, 'store']);
             Route::post('/precadastros/configuracoes', [PartnerTermController::class, 'updateSettings']);
+            Route::post('/precadastros/sankhya/testar-escrita', [PartnerTermController::class, 'testSankhyaWrite']);
             Route::get('/parceiros/consulta-documento/{doc}', [PartnerPreRegistrationController::class, 'consultaDocumento']);
             Route::get('/parceiros/consulta-cep/{cep}', [PartnerPreRegistrationController::class, 'consultaCep']);
             Route::get('/precadastros/meta', [PartnerPreRegistrationController::class, 'meta']);
@@ -137,6 +138,8 @@ Route::prefix('v1')->group(function () {
             Route::post('/precadastros/{id}/confirmacao-telefonica', [PartnerPreRegistrationController::class, 'registrarConfirmacaoTelefonica']);
             Route::post('/precadastros/{id}/analise-credito', [PartnerPreRegistrationController::class, 'executarAnaliseCredito']);
             Route::post('/precadastros/{id}/aprovar', [PartnerPreRegistrationController::class, 'aprovar']);
+            Route::post('/precadastros/{id}/reprocessar-sankhya', [PartnerPreRegistrationController::class, 'reprocessarSankhya']);
+            Route::post('/precadastros/{id}/vincular-codparc', [PartnerPreRegistrationController::class, 'vincularCodparc']);
             Route::post('/precadastros/{id}/devolver', [PartnerPreRegistrationController::class, 'devolver']);
             Route::post('/precadastros/{id}/recusar', [PartnerPreRegistrationController::class, 'recusar']);
 

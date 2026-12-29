@@ -72,6 +72,71 @@
         const hasHighRisk = aceite && aceite.nivel_alerta === 'ALTO';
         const needsPhoneConf = hasHighRisk && !p.confirmacao_telefonica_em;
         const canDecide = !isSelfCreated && p.status === 'CLIENTE_CONFIRMOU';
+        const canReprocess = ['APROVADO', 'ERRO_INTEGRACAO', 'INTEGRANDO'].includes(p.status);
+        window._currentPrecadastro = p;
+
+        let sankhyaBannerHtml = '';
+        if (p.status === 'INTEGRADO') {
+            const modoLbl = p.integracao_modo === 'SIMULADO'
+                ? 'Modo Simulado'
+                : (p.integracao_modo === 'MANUAL_CODPARC' ? 'Vínculo Manual' : 'Procedure Oracle');
+            sankhyaBannerHtml = `
+                <div class="card" style="background:#f0fdf4; border:2px solid #16a34a; color:#166534; margin-bottom:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                        <div>
+                            <strong style="font-size:15px;">✓ Integrado ao Sankhya — CODPARC #${escapeHtml(p.codigo_sankhya_gerado || '-')}</strong>
+                            <div style="font-size:12.5px; margin-top:3px;">
+                                Origem: <strong>${escapeHtml(modoLbl)}</strong> • Integrado em ${p.integrado_em ? new Date(p.integrado_em).toLocaleString('pt-BR') : '-'} • Cliente liberado para cotações no Zé.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        } else if (p.status === 'INTEGRANDO') {
+            sankhyaBannerHtml = `
+                <div class="card" style="background:#eff6ff; border:2px solid #2563eb; color:#1e40af; margin-bottom:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                        <div>
+                            <strong>⏳ Integração com o Sankhya em andamento...</strong>
+                            <div style="font-size:12.5px; margin-top:3px;">Aguardando retorno da procedure Oracle. Clique em atualizar para checar o status.</div>
+                        </div>
+                        <button type="button" class="btn btn-outline" onclick="loadDetail()" style="font-size:12px; font-weight:700;">↻ Atualizar Status</button>
+                    </div>
+                </div>
+            `;
+        } else if (p.status === 'ERRO_INTEGRACAO') {
+            sankhyaBannerHtml = `
+                <div class="card" style="background:#fef2f2; border:2px solid #dc2626; color:#991b1b; margin-bottom:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+                        <div style="flex:1; min-width:240px;">
+                            <strong style="font-size:14.5px;">⚠ Falha na Integração com o Sankhya (tentativas: ${p.tentativas_integracao || 0})</strong>
+                            <div style="font-size:12.5px; margin-top:4px; word-break:break-word;">${escapeHtml(p.erro_integracao_msg || 'Erro não detalhado.')}</div>
+                            <div style="font-size:11.5px; margin-top:4px; opacity:0.85;">Você pode corrigir os campos comerciais abaixo (CODREG, CODTAB, CODTIPPARC, CLASSIFICMS, CODVEND) e reprocessar, ou vincular o CODPARC manualmente.</div>
+                        </div>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button type="button" id="btn-reproc-sk" class="btn btn-primary" onclick="reprocessarSankhya()" style="font-size:12px; font-weight:700;">↻ Reprocessar Envio ao Sankhya</button>
+                            <button type="button" class="btn btn-outline" onclick="openBindCodparcModal()" style="font-size:12px; font-weight:700;">🔗 Vincular CODPARC Manual</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        } else if (p.status === 'APROVADO') {
+            sankhyaBannerHtml = `
+                <div class="card" style="background:#f8fafc; border:1.5px solid #cbd5e1; color:#0f172a; margin-bottom:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                        <div>
+                            <strong>Pré-cadastro Aprovado — Aguardando integração com o Sankhya</strong>
+                            <div style="font-size:12.5px; color:#475569; margin-top:2px;">Envie pela integração automática ou cadastre manualmente no Sankhya e vincule o CODPARC abaixo.</div>
+                        </div>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-outline" onclick="copyDataForSankhya()" style="font-size:12px; font-weight:700;">📋 Copiar dados p/ Sankhya</button>
+                            <button type="button" id="btn-reproc-sk" class="btn btn-primary" onclick="reprocessarSankhya()" style="font-size:12px; font-weight:700;">🚀 Enviar p/ Sankhya</button>
+                            <button type="button" class="btn btn-outline" onclick="openBindCodparcModal()" style="font-size:12px; font-weight:700;">🔗 Vincular CODPARC Manual</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
 
         const fieldsCmp = [
             ['Razão Social', p.razao_social, receita.razao_social],
@@ -116,6 +181,7 @@
         ).join('');
 
         root.innerHTML = `
+            ${sankhyaBannerHtml}
             ${p.status === 'NAO_RECONHECIDO' ? `<div class="card" style="background:#fef2f2; border:2px solid #dc2626; color:#991b1b; margin-bottom:16px;"><strong>ALERTA DE SEGURANÇA — CADASTRO NÃO RECONHECIDO:</strong> o destinatário clicou em "Não reconheço este cadastro". Link bloqueado.${p.motivo_devolucao_recusa ? `<div style="margin-top:4px; font-size:12.5px;">Detalhe: ${escapeHtml(p.motivo_devolucao_recusa)}</div>` : ''}</div>` : ''}
             ${isSelfCreated ? `<div class="card" style="background:#fef2f2; border:1px solid #fca5a5; color:#991b1b; margin-bottom:16px;"><strong>Bloqueio de Autoaprovação:</strong> você criou este pré-cadastro e não pode aprovar, devolver ou recusar.</div>` : ''}
 
@@ -235,7 +301,9 @@
                         </label>
 
                         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
-                            <button type="button" class="btn btn-primary" onclick="approvePartner()" ${(!canDecide || needsPhoneConf) ? 'disabled' : ''} style="flex:1; font-weight:700;">Aprovar Cadastro</button>
+                            ${canReprocess
+                                ? `<button type="button" class="btn btn-primary" onclick="reprocessarSankhya()" style="flex:1; font-weight:700;">↻ Reprocessar / Enviar p/ Sankhya</button>`
+                                : `<button type="button" class="btn btn-primary" onclick="approvePartner()" ${(!canDecide || needsPhoneConf) ? 'disabled' : ''} style="flex:1; font-weight:700;">Aprovar Cadastro</button>`}
                         </div>
 
                         <div style="border-top:1px solid #e2e8f0; padding-top:12px;">
@@ -522,6 +590,116 @@
         const json = await res.json();
         showToast(json.message, json.success ? 'success' : 'error');
         if (json.success) loadDetail();
+    }
+
+    async function reprocessarSankhya() {
+        const btn = document.getElementById('btn-reproc-sk');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerText = 'Enviando...';
+        }
+        try {
+            const payload = {
+                codreg: document.getElementById('ap-codreg')?.value.trim() || '',
+                codtab: document.getElementById('ap-codtab')?.value.trim() || '',
+                codtipparc: document.getElementById('ap-codtipparc')?.value.trim() || '',
+                classificms: document.getElementById('ap-classificms')?.value.trim() || '',
+                limcred: parseFloat(document.getElementById('ap-limcred')?.value || '0'),
+                bloquear: document.getElementById('ap-bloquear')?.checked || false,
+                codvend: document.getElementById('ap-codvend')?.value.trim() || '',
+            };
+            const res = await fetch(`${API_URL}/precadastros/${PRECADASTRO_ID}/reprocessar-sankhya`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            showToast(json.message || 'Processamento finalizado.', json.success ? 'success' : 'error');
+            await loadDetail();
+        } catch (e) {
+            showToast('Erro de conexão ao reprocessar integração com o Sankhya.', 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    function openBindCodparcModal() {
+        let overlay = document.getElementById('bind-codparc-overlay');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.id = 'bind-codparc-overlay';
+            overlay.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:99999; display:flex; align-items:center; justify-content:center; padding:16px;';
+            overlay.onclick = () => overlay.remove();
+            document.body.appendChild(overlay);
+        }
+        overlay.innerHTML = `
+            <div onclick="event.stopPropagation()" style="background:#fff; border-radius:14px; max-width:440px; width:100%; padding:22px; box-shadow:0 20px 35px rgba(0,0,0,0.25);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <h3 style="margin:0; font-size:16px;">Vincular CODPARC (Sankhya)</h3>
+                    <button type="button" onclick="document.getElementById('bind-codparc-overlay').remove()" style="background:none; border:none; font-size:22px; cursor:pointer;">&times;</button>
+                </div>
+                <p style="font-size:12.5px; color:#475569; margin:0 0 12px;">Informe o código do parceiro gerado no Sankhya. O cliente será imediatamente sincronizado e liberado para cotações no Zé.</p>
+                <label class="form-label">CODPARC *</label>
+                <input type="text" id="bind-codparc-input" class="form-control" placeholder="Ex.: 12345" style="margin-bottom:10px;">
+                <label class="form-label">Observação (opcional)</label>
+                <input type="text" id="bind-codparc-obs" class="form-control" placeholder="Ex.: Cadastrado manualmente pela equipe" style="margin-bottom:14px;">
+                <div style="display:flex; justify-content:flex-end; gap:8px;">
+                    <button type="button" class="btn btn-outline" onclick="document.getElementById('bind-codparc-overlay').remove()">Cancelar</button>
+                    <button type="button" id="btn-confirm-bind-codparc" class="btn btn-primary" onclick="confirmBindCodparc()" style="font-weight:700;">Vincular e Liberar</button>
+                </div>
+            </div>
+        `;
+        setTimeout(() => document.getElementById('bind-codparc-input')?.focus(), 60);
+    }
+
+    async function confirmBindCodparc() {
+        const codparc = document.getElementById('bind-codparc-input')?.value.trim() || '';
+        const observacao = document.getElementById('bind-codparc-obs')?.value.trim() || '';
+        const btn = document.getElementById('btn-confirm-bind-codparc');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch(`${API_URL}/precadastros/${PRECADASTRO_ID}/vincular-codparc`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                body: JSON.stringify({ codparc, observacao })
+            });
+            const json = await res.json();
+            showToast(json.message || 'Operação concluída.', json.success ? 'success' : 'error');
+            if (json.success) {
+                document.getElementById('bind-codparc-overlay')?.remove();
+                await loadDetail();
+            }
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    function copyDataForSankhya() {
+        const p = window._currentPrecadastro;
+        if (!p) return;
+        const lines = [
+            `Tipo: ${p.tipo_pessoa}`,
+            `CPF/CNPJ: ${p.cpf_cnpj}`,
+            `Razão Social: ${p.razao_social}`,
+            `Nome Fantasia: ${p.nome_fantasia || p.razao_social}`,
+            `IE: ${p.inscricao_estadual || 'ISENTO'}`,
+            `E-mail: ${p.email || ''}`,
+            `Telefone/WhatsApp: ${p.telefone || p.whatsapp || ''}`,
+            `CEP: ${p.cep || ''}`,
+            `Endereço: ${p.logradouro || ''}, ${p.numero || 'S/N'} ${p.complemento || ''}`,
+            `Bairro: ${p.bairro || ''}`,
+            `Cidade/UF: ${p.cidade || ''}/${p.uf || ''} (IBGE: ${p.codigo_ibge || ''})`,
+            `--- Comercial Sankhya ---`,
+            `CODREG: ${document.getElementById('ap-codreg')?.value || p.codreg || ''}`,
+            `CODTAB: ${document.getElementById('ap-codtab')?.value || p.codtab || ''}`,
+            `CODTIPPARC: ${document.getElementById('ap-codtipparc')?.value || p.codtipparc || ''}`,
+            `CLASSIFICMS: ${document.getElementById('ap-classificms')?.value || p.classificms || ''}`,
+            `LIMCRED: ${document.getElementById('ap-limcred')?.value || p.limcred || '0'}`,
+            `CODVEND: ${document.getElementById('ap-codvend')?.value || p.codvend || ''}`,
+        ].join('\n');
+        navigator.clipboard?.writeText(lines)
+            .then(() => showToast('Dados copiados para a área de transferência!', 'success'))
+            .catch(() => showToast('Não foi possível copiar automaticamente.', 'warning'));
     }
 </script>
 @endsection

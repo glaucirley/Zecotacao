@@ -52,6 +52,7 @@ class ParameterController extends Controller
 
         $hiddenKeys = [
             'SANKHYA_DB_PASS',
+            'SANKHYA_WRITE_DB_PASS',
             'ASSISTENTE_IA_GEMINI_KEY',
             'ASSISTENTE_IA_OPENAI_KEY',
             'ASSISTENTE_IA_CLAUDE_KEY',

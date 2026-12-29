@@ -12,6 +12,9 @@
             <option value="PENDENTE_CLIENTE">Devolvidos p/ Ajuste</option>
             <option value="NAO_RECONHECIDO">Não Reconhecido (Alerta)</option>
             <option value="APROVADO">Aprovados</option>
+            <option value="INTEGRANDO">Integrando no Sankhya</option>
+            <option value="INTEGRADO">Integrados (com CODPARC)</option>
+            <option value="ERRO_INTEGRACAO">Erro de Integração Sankhya</option>
             <option value="RECUSADO">Recusados</option>
         </select>
         <select id="ap-tipo" class="form-control" onchange="loadFila()" style="flex:0 1 180px;">
@@ -135,7 +138,8 @@
                             ${creditBadge(item.ultima_analise_credito)}
                         </td>
                         <td>
-                            <strong style="${item.status === 'NAO_RECONHECIDO' ? 'color:#dc2626;' : ''}">${escapeHtml(item.status)}</strong>
+                            <strong style="${(item.status === 'NAO_RECONHECIDO' || item.status === 'ERRO_INTEGRACAO') ? 'color:#dc2626;' : (item.status === 'INTEGRADO' ? 'color:#15803d;' : '')}">${escapeHtml(item.status.replace(/_/g, ' '))}</strong>
+                            ${item.codigo_sankhya_gerado ? `<div style="font-size:11px; color:#166534; font-weight:700;">CODPARC #${escapeHtml(item.codigo_sankhya_gerado)}</div>` : ''}
                             ${slaHtml}
                         </td>
                         <td style="text-align:center;">

@@ -11,6 +11,9 @@ class ParceiroPrecadastro extends Model
     public const STATUS_CLIENTE_CONFIRMOU = 'CLIENTE_CONFIRMOU';
     public const STATUS_PENDENTE_CLIENTE = 'PENDENTE_CLIENTE';
     public const STATUS_APROVADO = 'APROVADO';
+    public const STATUS_INTEGRANDO = 'INTEGRANDO';
+    public const STATUS_INTEGRADO = 'INTEGRADO';
+    public const STATUS_ERRO_INTEGRACAO = 'ERRO_INTEGRACAO';
     public const STATUS_RECUSADO = 'RECUSADO';
     public const STATUS_CANCELADO = 'CANCELADO';
     public const STATUS_EXPIRADO = 'EXPIRADO';
@@ -62,6 +65,12 @@ class ParceiroPrecadastro extends Model
         'confirmacao_telefonica_por_id',
         'parceiro_id',
         'codigo_sankhya_gerado',
+        'integracao_modo',
+        'integrado_em',
+        'tentativas_integracao',
+        'ultima_tentativa_integracao_em',
+        'erro_integracao_msg',
+        'integracao_payload_json',
     ];
 
     protected $casts = [
@@ -71,6 +80,10 @@ class ParceiroPrecadastro extends Model
         'aprovado_em' => 'datetime',
         'cliente_confirmou_em' => 'datetime',
         'confirmacao_telefonica_em' => 'datetime',
+        'integrado_em' => 'datetime',
+        'ultima_tentativa_integracao_em' => 'datetime',
+        'tentativas_integracao' => 'integer',
+        'integracao_payload_json' => 'array',
     ];
 
     public function criador()

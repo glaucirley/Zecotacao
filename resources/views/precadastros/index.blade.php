@@ -35,6 +35,9 @@
     .pc-status-CLIENTE_CONFIRMOU { background: #fef3c7; color: #92400e; }
     .pc-status-PENDENTE_CLIENTE { background: #ffedd5; color: #c2410c; }
     .pc-status-APROVADO { background: #dcfce7; color: #15803d; }
+    .pc-status-INTEGRANDO { background: #dbeafe; color: #1d4ed8; }
+    .pc-status-INTEGRADO { background: #bbf7d0; color: #14532d; }
+    .pc-status-ERRO_INTEGRACAO { background: #fee2e2; color: #991b1b; }
     .pc-status-RECUSADO { background: #fee2e2; color: #b91c1c; }
     .pc-status-CANCELADO { background: #e2e8f0; color: #64748b; }
     .pc-status-EXPIRADO { background: #f3f4f6; color: #6b7280; }
@@ -114,6 +117,9 @@
                 <option value="CLIENTE_CONFIRMOU">Cliente Confirmou (Em Análise)</option>
                 <option value="PENDENTE_CLIENTE">Devolvido p/ Ajuste</option>
                 <option value="APROVADO">Aprovado</option>
+                <option value="INTEGRANDO">Integrando</option>
+                <option value="INTEGRADO">Integrado (com CODPARC)</option>
+                <option value="ERRO_INTEGRACAO">Erro Integração</option>
                 <option value="RECUSADO">Recusado</option>
                 <option value="EXPIRADO">Expirado</option>
                 <option value="CANCELADO">Cancelado</option>
@@ -364,6 +370,7 @@
                                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                                     <strong style="font-size:15px; color:#0f172a;">#${item.id} — ${escapeHtml(item.razao_social)}</strong>
                                     <span class="pc-badge pc-status-${escapeHtml(item.status)}">${escapeHtml(item.status.replace(/_/g, ' '))}</span>
+                                    ${item.codigo_sankhya_gerado ? `<span class="pc-badge" style="background:#dcfce7; color:#14532d;">CODPARC #${escapeHtml(item.codigo_sankhya_gerado)}</span>` : ''}
                                     <span class="pc-badge" style="background:#eff6ff; color:#1d4ed8;">${escapeHtml(item.tipo_pessoa)}</span>
                                 </div>
                                 <div style="font-size:12.5px; color:#64748b; margin-top:4px;">

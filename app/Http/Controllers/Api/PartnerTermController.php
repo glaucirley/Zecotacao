@@ -6,15 +6,19 @@ use App\Http\Controllers\Controller;
 use App\Models\ParametroSistema;
 use App\Models\ParceiroTermo;
 use App\Services\Precadastro\ConsultaDocumentoService;
+use App\Services\Precadastro\SankhyaPartnerIntegrationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
 class PartnerTermController extends Controller
 {
-    public function __construct(protected ConsultaDocumentoService $consultaService)
-    {
+    public function __construct(
+        protected ConsultaDocumentoService $consultaService,
+        protected SankhyaPartnerIntegrationService $sankhyaService
+    ) {
     }
 
     public function index()
@@ -46,6 +50,7 @@ class PartnerTermController extends Controller
                     'webhook_whatsapp_url' => (string) ParametroSistema::getVal('PRECADASTRO_WEBHOOK_WHATSAPP_URL', ''),
                     'webhook_whatsapp_token' => (string) ParametroSistema::getVal('PRECADASTRO_WEBHOOK_WHATSAPP_TOKEN', ''),
                     'docs_config' => $this->consultaService->getDocumentosConfig(),
+                    'sankhya_integracao' => $this->sankhyaService->getConfigPublica(),
                 ],
             ],
         ]);
@@ -149,6 +154,13 @@ class PartnerTermController extends Controller
             'docs_config.PJ' => 'required|array|min:1',
             'docs_config.PF' => 'required|array|min:1',
             'docs_config.PRODUTOR_RURAL' => 'required|array|min:1',
+            'sankhya_modo' => 'nullable|in:SIMULADO,ORACLE_PROCEDURE,MANUAL',
+            'sankhya_procedure' => 'nullable|string|max:120',
+            'write_host' => 'nullable|string|max:255',
+            'write_port' => 'nullable|string|max:10',
+            'write_db_name' => 'nullable|string|max:120',
+            'write_user' => 'nullable|string|max:120',
+            'write_pass' => 'nullable|string|max:300',
         ]);
 
         if ($validator->fails()) {
@@ -198,6 +210,54 @@ class PartnerTermController extends Controller
                 ['chave' => 'PRECADASTRO_DOCS_CONFIG'],
                 ['valor' => json_encode($cleanDocs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'tipo' => 'texto', 'editavel_por' => 'administrador']
             );
+
+            if ($request->filled('sankhya_modo')) {
+                ParametroSistema::updateOrCreate(
+                    ['chave' => 'PRECADASTRO_SANKHYA_MODO'],
+                    ['valor' => strtoupper(trim((string) $request->input('sankhya_modo'))), 'tipo' => 'texto', 'editavel_por' => 'administrador']
+                );
+            }
+            if ($request->has('sankhya_procedure')) {
+                $proc = trim((string) $request->input('sankhya_procedure', ''));
+                if ($proc !== '' && !preg_match('/^[A-Z0-9_$.]+$/i', $proc)) {
+                    throw new \InvalidArgumentException('Nome de procedure Sankhya inválido.');
+                }
+                ParametroSistema::updateOrCreate(
+                    ['chave' => 'PRECADASTRO_SANKHYA_PROCEDURE'],
+                    ['valor' => $proc ?: 'AD_STP_ZC_INSERE_PARCEIRO', 'tipo' => 'texto', 'editavel_por' => 'administrador']
+                );
+            }
+            if ($request->has('write_host')) {
+                ParametroSistema::updateOrCreate(
+                    ['chave' => 'SANKHYA_WRITE_DB_HOST'],
+                    ['valor' => trim((string) $request->input('write_host', '')), 'tipo' => 'texto', 'editavel_por' => 'administrador']
+                );
+            }
+            if ($request->has('write_port')) {
+                ParametroSistema::updateOrCreate(
+                    ['chave' => 'SANKHYA_WRITE_DB_PORT'],
+                    ['valor' => trim((string) $request->input('write_port', '')), 'tipo' => 'texto', 'editavel_por' => 'administrador']
+                );
+            }
+            if ($request->has('write_db_name')) {
+                ParametroSistema::updateOrCreate(
+                    ['chave' => 'SANKHYA_WRITE_DB_NAME'],
+                    ['valor' => trim((string) $request->input('write_db_name', '')), 'tipo' => 'texto', 'editavel_por' => 'administrador']
+                );
+            }
+            if ($request->has('write_user')) {
+                ParametroSistema::updateOrCreate(
+                    ['chave' => 'SANKHYA_WRITE_DB_USER'],
+                    ['valor' => trim((string) $request->input('write_user', '')), 'tipo' => 'texto', 'editavel_por' => 'administrador']
+                );
+            }
+            $rawPass = $request->input('write_pass');
+            if ($rawPass !== null && trim((string) $rawPass) !== '') {
+                ParametroSistema::updateOrCreate(
+                    ['chave' => 'SANKHYA_WRITE_DB_PASS'],
+                    ['valor' => Crypt::encryptString((string) $rawPass), 'tipo' => 'texto', 'editavel_por' => 'administrador']
+                );
+            }
         });
 
         ParametroSistema::flushRuntimeCache();
@@ -205,8 +265,30 @@ class PartnerTermController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Configurações do módulo de Pré-Cadastro salvas com sucesso!',
-            'data' => ['docs_config' => $cleanDocs],
+            'data' => [
+                'docs_config' => $cleanDocs,
+                'sankhya_integracao' => $this->sankhyaService->getConfigPublica(),
+            ],
         ]);
+    }
+
+    public function testSankhyaWrite(Request $request)
+    {
+        $user = Auth::user();
+        if (!$user || (!$user->isAdministrador() && !$user->isDiretor())) {
+            return response()->json(['success' => false, 'message' => 'Acesso restrito a administradores e diretores.'], 403);
+        }
+
+        $result = $this->sankhyaService->testWriteConnection([
+            'sankhya_procedure' => $request->input('sankhya_procedure'),
+            'write_host' => $request->input('write_host'),
+            'write_port' => $request->input('write_port'),
+            'write_db_name' => $request->input('write_db_name'),
+            'write_user' => $request->input('write_user'),
+            'write_pass' => $request->input('write_pass'),
+        ]);
+
+        return response()->json($result, $result['success'] ? 200 : 422);
     }
 
     protected function sugerirProximasVersoes(?string $atual): array

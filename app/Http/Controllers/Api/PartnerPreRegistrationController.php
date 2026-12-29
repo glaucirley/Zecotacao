@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\IntegrarParceiroSankhyaJob;
 use App\Models\Notificacao;
 use App\Models\ParametroSistema;
 use App\Models\ParceiroConvite;
@@ -15,6 +16,7 @@ use App\Services\Precadastro\ConsultaDocumentoService;
 use App\Services\Precadastro\Credito\CreditAnalysisService;
 use App\Services\Precadastro\PartnerDocumentService;
 use App\Services\Precadastro\PartnerMessagingService;
+use App\Services\Precadastro\SankhyaPartnerIntegrationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +28,8 @@ class PartnerPreRegistrationController extends Controller
         protected ConsultaDocumentoService $consultaService,
         protected PartnerDocumentService $documentService,
         protected PartnerMessagingService $messagingService,
-        protected CreditAnalysisService $creditService
+        protected CreditAnalysisService $creditService,
+        protected SankhyaPartnerIntegrationService $sankhyaIntegration
     ) {
     }
 
@@ -123,6 +126,9 @@ class PartnerPreRegistrationController extends Controller
                 ParceiroPrecadastro::STATUS_CLIENTE_CONFIRMOU,
                 ParceiroPrecadastro::STATUS_PENDENTE_CLIENTE,
                 ParceiroPrecadastro::STATUS_APROVADO,
+                ParceiroPrecadastro::STATUS_INTEGRANDO,
+                ParceiroPrecadastro::STATUS_INTEGRADO,
+                ParceiroPrecadastro::STATUS_ERRO_INTEGRACAO,
                 ParceiroPrecadastro::STATUS_RECUSADO,
                 ParceiroPrecadastro::STATUS_NAO_RECONHECIDO,
             ]);
@@ -736,7 +742,7 @@ class PartnerPreRegistrationController extends Controller
                 ParceiroPrecadastro::STATUS_APROVADO,
                 $user->id,
                 'USUARIO',
-                "Pré-cadastro aprovado por {$user->nome} (Entrega 1: pronto para integração Sankhya na Entrega 2).",
+                "Pré-cadastro aprovado por {$user->nome}.",
                 [
                     'codreg' => $precadastro->codreg,
                     'codtab' => $precadastro->codtab,
@@ -757,10 +763,125 @@ class PartnerPreRegistrationController extends Controller
             ]);
         });
 
+        $modo = $this->sankhyaIntegration->getModo();
+        if ($modo === SankhyaPartnerIntegrationService::MODO_SIMULADO) {
+            $resInt = $this->sankhyaIntegration->integrar($precadastro->fresh(), $user->id);
+            return response()->json([
+                'success' => true,
+                'message' => $resInt['message'] ?? 'Pré-cadastro aprovado e integrado em modo simulado!',
+                'data' => $precadastro->fresh(['aprovador:id,nome', 'parceiro']),
+            ]);
+        }
+
+        if ($modo === SankhyaPartnerIntegrationService::MODO_ORACLE_PROCEDURE) {
+            $precadastro->update(['status' => ParceiroPrecadastro::STATUS_INTEGRANDO, 'integracao_modo' => $modo]);
+            IntegrarParceiroSankhyaJob::dispatch($precadastro->id, $user->id);
+            return response()->json([
+                'success' => true,
+                'message' => 'Pré-cadastro aprovado! Integração automática com o Sankhya iniciada em segundo plano.',
+                'data' => $precadastro->fresh(['aprovador:id,nome', 'parceiro']),
+            ]);
+        }
+
         return response()->json([
             'success' => true,
-            'message' => 'Pré-cadastro aprovado com sucesso!',
+            'message' => 'Pré-cadastro aprovado! (Modo manual: cadastre no Sankhya e vincule o CODPARC.)',
             'data' => $precadastro->fresh(['aprovador:id,nome']),
+        ]);
+    }
+
+    public function reprocessarSankhya(Request $request, int $id)
+    {
+        $user = Auth::user();
+        if (!$user || (!$user->podeAprovarCadastro() && !$user->isAdministrador() && !$user->isDiretor())) {
+            return response()->json(['success' => false, 'message' => 'Sem permissão para reprocessar integração com o Sankhya.'], 403);
+        }
+
+        $precadastro = ParceiroPrecadastro::findOrFail($id);
+        if ($precadastro->criado_por_id === $user->id && !$user->isAdministrador() && !$user->isDiretor()) {
+            return response()->json(['success' => false, 'message' => 'Bloqueio de autoaprovação: você não pode reprocessar seu próprio pré-cadastro.'], 403);
+        }
+
+        $permitidos = [
+            ParceiroPrecadastro::STATUS_APROVADO,
+            ParceiroPrecadastro::STATUS_ERRO_INTEGRACAO,
+            ParceiroPrecadastro::STATUS_INTEGRANDO,
+        ];
+        if (!in_array($precadastro->status, $permitidos, true)) {
+            return response()->json([
+                'success' => false,
+                'message' => "Somente cadastros APROVADO, INTEGRANDO ou ERRO_INTEGRACAO podem ser enviados ao Sankhya (atual: {$precadastro->status}).",
+            ], 422);
+        }
+
+        $updates = [];
+        foreach (['codreg', 'codtab', 'codtipparc', 'classificms', 'codvend'] as $field) {
+            if ($request->filled($field)) {
+                $updates[$field] = trim((string) $request->input($field));
+            }
+        }
+        if ($request->has('limcred') && $request->input('limcred') !== null && $request->input('limcred') !== '') {
+            $updates['limcred'] = max(0, (float) $request->input('limcred'));
+        }
+        if ($request->has('bloquear')) {
+            $updates['bloquear'] = $request->boolean('bloquear');
+        }
+        if (!empty($updates)) {
+            $precadastro->update($updates);
+        }
+
+        $resInt = $this->sankhyaIntegration->integrar($precadastro->fresh(), $user->id);
+
+        return response()->json([
+            'success' => (bool) ($resInt['success'] ?? false),
+            'message' => $resInt['message'] ?? 'Reprocessamento finalizado.',
+            'data' => $precadastro->fresh(['aprovador:id,nome', 'parceiro']),
+        ], ($resInt['success'] ?? false) ? 200 : 422);
+    }
+
+    public function vincularCodparc(Request $request, int $id)
+    {
+        $user = Auth::user();
+        if (!$user || (!$user->podeAprovarCadastro() && !$user->isAdministrador() && !$user->isDiretor())) {
+            return response()->json(['success' => false, 'message' => 'Sem permissão para vincular CODPARC.'], 403);
+        }
+
+        $precadastro = ParceiroPrecadastro::findOrFail($id);
+        $permitidos = [
+            ParceiroPrecadastro::STATUS_APROVADO,
+            ParceiroPrecadastro::STATUS_ERRO_INTEGRACAO,
+            ParceiroPrecadastro::STATUS_INTEGRANDO,
+        ];
+        if (!in_array($precadastro->status, $permitidos, true)) {
+            return response()->json([
+                'success' => false,
+                'message' => "Somente cadastros aprovados ou com erro de integração podem receber CODPARC manual (atual: {$precadastro->status}).",
+            ], 422);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'codparc' => ['required', 'regex:/^\d{1,12}$/'],
+            'observacao' => 'nullable|string|max:500',
+        ], [
+            'codparc.required' => 'Informe o CODPARC do Sankhya.',
+            'codparc.regex' => 'O CODPARC deve conter apenas números (até 12 dígitos).',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        $updated = $this->sankhyaIntegration->vincularCodparcManual(
+            $precadastro,
+            (string) $request->input('codparc'),
+            $user->id,
+            $request->input('observacao')
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "CODPARC #{$updated->codigo_sankhya_gerado} vinculado com sucesso! Cliente liberado para cotação.",
+            'data' => $updated,
         ]);
     }
 

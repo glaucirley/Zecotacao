@@ -817,6 +817,68 @@
         <button type="button" id="btn-save-pc-cfg" class="btn btn-primary" onclick="savePrecadastroSettings()" style="font-weight:700;">Salvar Configurações &amp; Documentos</button>
     </div>
 
+    <!-- Bloco 3: Integração Automática com o Sankhya (Procedure Oracle) -->
+    <div class="param-card">
+        <div class="param-header">
+            <div>
+                <h4 class="param-title">
+                    Integração Automática com o Sankhya (Procedure Oracle)
+                    <span class="param-key-badge">AD_STP_ZC_INSERE_PARCEIRO</span>
+                </h4>
+            </div>
+            <span class="user-role-label" style="background:#0f2d5e;">Administrador</span>
+        </div>
+        <div class="param-description">
+            Define como os parceiros aprovados serão gravados no Sankhya. Enquanto o DBA cria a procedure em produção, mantenha em <strong>Modo Simulado</strong> para validar todo o fluxo sem gravar no ERP. O script SQL pronto para o DBA está em <code>docs/sankhya/AD_STP_ZC_INSERE_PARCEIRO.sql</code>.
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; margin:14px 0 14px;">
+            <div>
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Modo de Integração</label>
+                <select id="pc-sankhya-modo" class="form-control">
+                    <option value="SIMULADO">Modo Simulado (gera CODPARC de teste, sem gravar no Sankhya)</option>
+                    <option value="ORACLE_PROCEDURE">Automático via Procedure Oracle (grava na TGFPAR)</option>
+                    <option value="MANUAL">Manual (aprova e vincula CODPARC manualmente)</option>
+                </select>
+            </div>
+            <div>
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Nome da Procedure Oracle</label>
+                <input type="text" id="pc-sankhya-procedure" class="form-control" placeholder="AD_STP_ZC_INSERE_PARCEIRO">
+            </div>
+            <div>
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Usuário Oracle de Escrita (ex.: ZECOTACAO_INT)</label>
+                <input type="text" id="pc-sankhya-write-user" class="form-control" placeholder="ZECOTACAO_INT" autocomplete="off">
+            </div>
+            <div>
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">
+                    Senha do Usuário de Escrita
+                    <span id="pc-sankhya-pass-status" style="font-weight:700; font-size:11px; color:#64748b; margin-left:6px;">—</span>
+                </label>
+                <input type="password" id="pc-sankhya-write-pass" class="form-control" placeholder="Preencha apenas para definir ou alterar" autocomplete="new-password">
+            </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px; margin-bottom:16px;">
+            <div>
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Host Oracle (opcional — vazio herda conexão principal)</label>
+                <input type="text" id="pc-sankhya-write-host" class="form-control" placeholder="Herdar SANKHYA_DB_HOST">
+            </div>
+            <div>
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Porta Oracle (opcional)</label>
+                <input type="text" id="pc-sankhya-write-port" class="form-control" placeholder="Herdar SANKHYA_DB_PORT">
+            </div>
+            <div>
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Serviço / SID Oracle (opcional)</label>
+                <input type="text" id="pc-sankhya-write-db" class="form-control" placeholder="Herdar SANKHYA_DB_NAME">
+            </div>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" onclick="savePrecadastroSettings()" style="font-weight:700;">Salvar Integração &amp; Configurações</button>
+            <button type="button" id="btn-test-pc-sankhya" class="btn btn-outline" onclick="testPrecadastroSankhyaWrite()" style="font-weight:700;">🔌 Testar Conexão Escrita (sem gravar)</button>
+        </div>
+    </div>
+
 </div>
 
 <!-- ========================================== -->
@@ -1432,6 +1494,25 @@
             document.getElementById('pc-cfg-webhook-token').value = cfg.webhook_whatsapp_token || '';
             docsConfigEditorState = cfg.docs_config || { PJ: [], PF: [], PRODUTOR_RURAL: [] };
             renderDocsConfigEditor();
+
+            const sk = cfg.sankhya_integracao || {};
+            const modoEl = document.getElementById('pc-sankhya-modo');
+            if (modoEl && sk.sankhya_modo) modoEl.value = sk.sankhya_modo;
+            const procEl = document.getElementById('pc-sankhya-procedure');
+            if (procEl) procEl.value = sk.sankhya_procedure || 'AD_STP_ZC_INSERE_PARCEIRO';
+            const uEl = document.getElementById('pc-sankhya-write-user');
+            if (uEl) uEl.value = sk.write_user || '';
+            const hEl = document.getElementById('pc-sankhya-write-host');
+            if (hEl) hEl.value = sk.write_host || '';
+            const pEl = document.getElementById('pc-sankhya-write-port');
+            if (pEl) pEl.value = sk.write_port || '';
+            const dEl = document.getElementById('pc-sankhya-write-db');
+            if (dEl) dEl.value = sk.write_db_name || '';
+            const passSt = document.getElementById('pc-sankhya-pass-status');
+            if (passSt) {
+                passSt.innerText = sk.write_pass_configurada ? 'Configurada' : 'Não configurada';
+                passSt.style.color = sk.write_pass_configurada ? '#059669' : '#94a3b8';
+            }
         } catch (e) {}
     }
 
@@ -1578,6 +1659,13 @@
                 webhook_whatsapp_url: document.getElementById('pc-cfg-webhook-url').value.trim(),
                 webhook_whatsapp_token: document.getElementById('pc-cfg-webhook-token').value.trim(),
                 docs_config: docsConfigEditorState,
+                sankhya_modo: document.getElementById('pc-sankhya-modo')?.value || 'SIMULADO',
+                sankhya_procedure: document.getElementById('pc-sankhya-procedure')?.value.trim() || 'AD_STP_ZC_INSERE_PARCEIRO',
+                write_user: document.getElementById('pc-sankhya-write-user')?.value.trim() || '',
+                write_pass: document.getElementById('pc-sankhya-write-pass')?.value || '',
+                write_host: document.getElementById('pc-sankhya-write-host')?.value.trim() || '',
+                write_port: document.getElementById('pc-sankhya-write-port')?.value.trim() || '',
+                write_db_name: document.getElementById('pc-sankhya-write-db')?.value.trim() || '',
             };
             const res = await fetch("{{ url('/api/v1/precadastros/configuracoes') }}", {
                 method: 'POST',
@@ -1594,8 +1682,48 @@
                 docsConfigEditorState = json.data.docs_config;
                 renderDocsConfigEditor();
             }
+            if (json.success) {
+                const pwEl = document.getElementById('pc-sankhya-write-pass');
+                if (pwEl) pwEl.value = '';
+                const passSt = document.getElementById('pc-sankhya-pass-status');
+                if (passSt && json.data?.sankhya_integracao) {
+                    const ok = Boolean(json.data.sankhya_integracao.write_pass_configurada);
+                    passSt.innerText = ok ? 'Configurada' : 'Não configurada';
+                    passSt.style.color = ok ? '#059669' : '#94a3b8';
+                }
+            }
         } finally {
             btn.disabled = false;
+        }
+    }
+
+    async function testPrecadastroSankhyaWrite() {
+        const btn = document.getElementById('btn-test-pc-sankhya');
+        if (btn) btn.disabled = true;
+        try {
+            const payload = {
+                sankhya_procedure: document.getElementById('pc-sankhya-procedure')?.value.trim() || '',
+                write_user: document.getElementById('pc-sankhya-write-user')?.value.trim() || '',
+                write_pass: document.getElementById('pc-sankhya-write-pass')?.value || '',
+                write_host: document.getElementById('pc-sankhya-write-host')?.value.trim() || '',
+                write_port: document.getElementById('pc-sankhya-write-port')?.value.trim() || '',
+                write_db_name: document.getElementById('pc-sankhya-write-db')?.value.trim() || '',
+            };
+            const res = await fetch("{{ url('/api/v1/precadastros/sankhya/testar-escrita') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            showToast(json.message || 'Teste finalizado.', json.success ? 'success' : 'error');
+        } catch (e) {
+            showToast('Erro de conexão ao testar Oracle de escrita.', 'error');
+        } finally {
+            if (btn) btn.disabled = false;
         }
     }
 
