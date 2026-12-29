@@ -848,7 +848,7 @@
             Vincule livremente um provedor e modelo de IA para cada tipo de entrada (ex.: Texto no Gemini, Foto no Claude, Áudio no GPT). Para liberar aos representantes, marque também a permissão <strong>"Usa Assistente de IA"</strong> no cadastro de cada usuário.
         </div>
 
-        <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:14px; margin:14px 0 18px;">
+        <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px; margin:14px 0 18px;">
             <div>
                 <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:4px;">Módulo Assistente de IA</label>
                 <select id="ia-cfg-ativo" class="form-control">
@@ -870,6 +870,14 @@
             <div>
                 <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:4px;">Mín. confirmações globais (auto)</label>
                 <input type="number" id="ia-cfg-apelidos-min" class="form-control" min="1" max="20" value="2">
+            </div>
+            <div style="grid-column:span 2;">
+                <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:4px;">Comportamento com variações/gramaturas</label>
+                <select id="ia-cfg-apelidos-modo" class="form-control">
+                    <option value="INTELIGENTE_VARIACAO">Inteligente por variação (confirma se houver outras gramaturas)</option>
+                    <option value="AUTO_COM_TROCA">Automático rápido (aprova o mais usado + botão Trocar)</option>
+                    <option value="SOMENTE_SUGESTAO">Somente sugestão (AUTO só destaca em 1º com ⭐)</option>
+                </select>
             </div>
         </div>
 
@@ -1681,8 +1689,10 @@
             document.getElementById('ia-cfg-limite').value = d.limite_diario_usuario || 60;
             const apAtivoEl = document.getElementById('ia-cfg-apelidos-ativo');
             const apMinEl = document.getElementById('ia-cfg-apelidos-min');
+            const apModoEl = document.getElementById('ia-cfg-apelidos-modo');
             if (apAtivoEl) apAtivoEl.value = (d.apelidos_ativo !== false) ? '1' : '0';
             if (apMinEl) apMinEl.value = d.apelidos_min_confirmacoes || 2;
+            if (apModoEl && d.apelidos_modo) apModoEl.value = d.apelidos_modo;
             ['texto', 'foto', 'pdf', 'audio'].forEach(tipo => {
                 const rt = d.roteamento?.[tipo] || {};
                 const provEl = document.getElementById(`ia-rt-${tipo}-prov`);
@@ -1710,6 +1720,7 @@
                 limite_diario_usuario: parseInt(document.getElementById('ia-cfg-limite').value, 10) || 60,
                 apelidos_ativo: document.getElementById('ia-cfg-apelidos-ativo').value === '1',
                 apelidos_min_confirmacoes: parseInt(document.getElementById('ia-cfg-apelidos-min').value, 10) || 2,
+                apelidos_modo: document.getElementById('ia-cfg-apelidos-modo').value,
                 roteamento: {
                     texto: { provedor: document.getElementById('ia-rt-texto-prov').value, modelo: document.getElementById('ia-rt-texto-mod').value.trim() || 'gemini-3.5-flash-lite' },
                     foto: { provedor: document.getElementById('ia-rt-foto-prov').value, modelo: document.getElementById('ia-rt-foto-mod').value.trim() || 'gemini-3.5-flash-lite' },

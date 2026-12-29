@@ -1379,15 +1379,21 @@
             const prop = parseFloat(it.preco_unit_proposto ?? p.preco_inicial ?? 0);
             const sub = Math.ceil(Math.round(Math.round(qtd * prop * 10000) / 100)) / 100;
             const isEditingPrice = editingUnitUid === it.uid;
+            const altCount = (Array.isArray(it.opcoes) ? it.opcoes : []).filter(o => String(o.produto_id) !== String(p.produto_id)).length;
+            const swapLabel = altCount > 0 ? `⇄ Trocar (${altCount})` : '⇄ Trocar';
 
             return `
                 <div class="aiw-d-card">
                     <div class="aiw-d-card-top">
                         <div class="aiw-d-name">
                             ${esc(p.descricao)}
-                            ${it.resolvido_por_apelido && it.origem_apelido
-                                ? `<div style="margin-top:3px;"><span style="display:inline-block; font-size:9.5px; font-weight:700; color:#fde68a; background:rgba(245,158,11,0.18); border:1px solid rgba(251,191,36,0.35); border-radius:999px; padding:1px 6px;">⚡ ${esc(it.origem_apelido)}</span></div>`
-                                : ''}
+                            <div style="margin-top:4px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                ${it.resolvido_por_apelido && it.origem_apelido
+                                    ? `<span style="display:inline-block; font-size:9.5px; font-weight:700; color:#fde68a; background:rgba(245,158,11,0.18); border:1px solid rgba(251,191,36,0.35); border-radius:999px; padding:1px 6px;">⚡ ${esc(it.origem_apelido)}</span>`
+                                    : ''}
+                                <button type="button" onclick="ZeAiWidget.openManualModal('${esc(it.uid)}', '${esc(it.termo_produto || '').replace(/'/g, '')}')"
+                                        style="border:1px solid rgba(148,163,184,0.32); background:rgba(255,255,255,0.06); color:#93c5fd; font-size:10px; font-weight:700; border-radius:999px; padding:1px 7px; cursor:pointer;">${swapLabel}</button>
+                            </div>
                         </div>
                         <button type="button" class="aiw-d-remove" onclick="ZeAiWidget.removeItem('${esc(it.uid)}')" title="Remover">&times;</button>
                     </div>
@@ -1519,19 +1525,47 @@
             .catch(() => {});
     });
 
+    function renderManualVariationsPrefix(uid) {
+        const it = (session?.itens || []).find(i => i.uid === uid);
+        const curId = it?.produto_selecionado?.produto_id ? String(it.produto_selecionado.produto_id) : null;
+        const ops = (Array.isArray(it?.opcoes) ? it.opcoes : []).filter(o => !curId || String(o.produto_id) !== curId);
+        if (ops.length === 0) return '';
+        return `
+            <div style="margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid #e2e8f0;">
+                <div style="font-size:11px; font-weight:800; color:#0f2d5e; text-transform:uppercase; letter-spacing:0.03em; margin-bottom:6px;">⇄ Variações / opções parecidas</div>
+                ${ops.map(op => {
+                    const ok = op.cotavel_na_regiao !== false && parseFloat(op.preco_minimo || 0) > 0;
+                    const aliasBadge = op.origem_apelido
+                        ? `<span style="display:inline-block; margin-left:5px; font-size:9.5px; font-weight:700; color:#92400e; background:#fef3c7; border:1px solid #fde68a; border-radius:999px; padding:1px 6px;">⭐ ${esc(op.origem_apelido)}</span>`
+                        : '';
+                    return `
+                        <div class="aiw-corr-opt ${ok ? '' : 'disabled'}" onclick="${ok ? `ZeAiWidget.pickManual(${op.produto_id})` : ''}">
+                            <div class="aiw-corr-name">[${esc(op.codigo_sankhya)}] ${esc(op.descricao)}${aliasBadge}</div>
+                            <div class="aiw-corr-price">
+                                ${ok ? `<strong>R$ ${money(op.preco_minimo)}</strong><span>${esc(op.unidade || 'UN')}</span>` : `<strong style="color:#dc2626; font-size:10.5px;">Indisp.</strong>`}
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        `;
+    }
+
     async function searchManualProducts(q) {
         const resEl = document.getElementById('aiw-manual-results');
         if (!session?.parceiro) return;
-        resEl.innerHTML = `<div style="padding:10px; font-size:12px; color:#64748b;">Buscando...</div>`;
+        const prefixHtml = renderManualVariationsPrefix(manualTargetUid);
+        resEl.innerHTML = prefixHtml + `<div style="padding:10px; font-size:12px; color:#64748b;">Buscando...</div>`;
         try {
             const res = await fetch(`${API}/produtos?parceiro_id=${session.parceiro.id}&search=${encodeURIComponent(q || '')}&limit=20`);
             const json = await res.json();
             const list = json.data || [];
             if (list.length === 0) {
-                resEl.innerHTML = `<div style="padding:10px; font-size:12px; color:#94a3b8;">Nenhum produto encontrado.</div>`;
+                resEl.innerHTML = prefixHtml + `<div style="padding:10px; font-size:12px; color:#94a3b8;">Nenhum produto encontrado.</div>`;
                 return;
             }
-            resEl.innerHTML = list.map(p => {
+            const catHead = prefixHtml ? `<div style="font-size:11px; font-weight:800; color:#64748b; text-transform:uppercase; letter-spacing:0.03em; margin-bottom:4px;">Resultados do catálogo</div>` : '';
+            resEl.innerHTML = prefixHtml + catHead + list.map(p => {
                 const ok = p.cotavel !== false && parseFloat(p.preco_sugerido || 0) > 0;
                 return `
                     <div class="aiw-corr-opt ${ok ? '' : 'disabled'}" onclick="${ok ? `ZeAiWidget.pickManual(${p.id})` : ''}">

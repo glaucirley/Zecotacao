@@ -76,6 +76,8 @@ class AiCatalogMatcherService
                 : [
                     'auto_product_id' => null,
                     'auto_label' => null,
+                    'auto_origin' => null,
+                    'mode' => AiAliasDictionaryService::MODE_INTELIGENTE_VARIACAO,
                     'all_product_ids' => [],
                     'boost_by_product_id' => [],
                 ];
@@ -88,6 +90,20 @@ class AiCatalogMatcherService
                     $candidates = $candidates->concat($aliasProducts)->unique('id')->values();
                 }
             }
+
+            // Busca variações/gramaturas irmãs do produto aprendido quando o pedido veio SEM medida
+            $siblingProductIds = [];
+            if ($aliasInfo['auto_product_id'] !== null && ($medidaCitada === null || $medidaCitada === '')) {
+                $baseProd = $candidates->firstWhere('id', (int) $aliasInfo['auto_product_id']);
+                if ($baseProd) {
+                    $siblings = $this->findSiblingVariations($baseProd);
+                    if ($siblings->isNotEmpty()) {
+                        $siblingProductIds = $siblings->pluck('id')->map(fn($id) => (int) $id)->all();
+                        $candidates = $candidates->concat($siblings)->unique('id')->values();
+                    }
+                }
+            }
+            $siblingLookup = array_flip($siblingProductIds);
 
             if ($candidates->isEmpty()) {
                 $matched[] = [
@@ -113,8 +129,9 @@ class AiCatalogMatcherService
             foreach ($candidates as $prod) {
                 $scoreInfo = $this->scoreProduct($prod, $termo, $codCitado, $medidaCitada, $rawItem['marca_citada'] ?? null);
                 $aliasMeta = $aliasInfo['boost_by_product_id'][$prod->id] ?? null;
+                $isSibling = isset($siblingLookup[(int) $prod->id]);
 
-                if ($aliasMeta === null && $scoreInfo['score'] < 30) {
+                if ($aliasMeta === null && !$isSibling && $scoreInfo['score'] < 30) {
                     continue;
                 }
 
@@ -134,6 +151,8 @@ class AiCatalogMatcherService
                     $finalScore,
                     $finalConflito
                 );
+                $formatted['raw_score'] = $scoreInfo['score'];
+                $formatted['is_sibling_variation'] = $isSibling;
                 if ($aliasMeta !== null) {
                     $formatted['origem_apelido'] = $aliasMeta['label'];
                     $formatted['apelido_confirmacoes'] = $aliasMeta['vezes'];
@@ -179,10 +198,42 @@ class AiCatalogMatcherService
             $best = $topOptions[0];
             $secondScore = isset($topOptions[1]) ? (int) $topOptions[1]['score'] : 0;
             $isExactCode = ($codCitado !== null && ltrim((string) $best['codigo_sankhya'], '0') === ltrim($codCitado, '0'));
+            $aliasMode = $aliasInfo['mode'] ?? AiAliasDictionaryService::MODE_INTELIGENTE_VARIACAO;
             $resolvedByAlias = ($autoAliasProdId !== null && (int) $best['produto_id'] === (int) $autoAliasProdId);
             $hasCompetingAliases = count($aliasInfo['boost_by_product_id']) >= 2 && !$resolvedByAlias;
+            $hasAutoAliasOnlyInSuggestionMode = (
+                $aliasMode === AiAliasDictionaryService::MODE_SOMENTE_SUGESTAO
+                && !empty($aliasInfo['boost_by_product_id'])
+                && $autoAliasProdId === null
+            );
 
-            if ($hasCompetingAliases && !$isExactCode) {
+            $hasCatalogVariations = false;
+            if (
+                $resolvedByAlias
+                && ($aliasInfo['auto_origin'] ?? 'AUTO') === 'AUTO'
+                && ($medidaCitada === null || $medidaCitada === '')
+            ) {
+                foreach ($scored as $cand) {
+                    if ((int) $cand['produto_id'] === (int) $best['produto_id']) {
+                        continue;
+                    }
+                    if (($cand['raw_score'] ?? 0) >= 30 || !empty($cand['is_sibling_variation'])) {
+                        $hasCatalogVariations = true;
+                        break;
+                    }
+                }
+            }
+
+            $blockedByVariationRule = (
+                $aliasMode === AiAliasDictionaryService::MODE_INTELIGENTE_VARIACAO
+                && $hasCatalogVariations
+                && !$isExactCode
+            );
+
+            if ($blockedByVariationRule) {
+                $resolvedByAlias = false;
+                $isHighConfidence = false;
+            } elseif (($hasCompetingAliases || $hasAutoAliasOnlyInSuggestionMode) && !$isExactCode) {
                 $isHighConfidence = false;
             } else {
                 $isHighConfidence = $isExactCode || $resolvedByAlias || ($best['score'] >= 82 && ($best['score'] - $secondScore) >= 12 && !$best['conflito_medida']);
@@ -236,11 +287,15 @@ class AiCatalogMatcherService
                     ];
                 }
             } else {
-                $motivo = $hasCompetingAliases
-                    ? 'Este termo já foi associado a mais de um produto. As opções mais usadas estão no topo — escolha a correta.'
-                    : ($best['conflito_medida']
-                        ? 'Encontrei opções parecidas, mas a medida/apresentação pode divergir. Escolha a opção correta.'
-                        : 'Mais de uma opção parecida no catálogo. Escolha qual produto deseja cotar.');
+                $motivo = $blockedByVariationRule
+                    ? 'Existem outras variações/apresentações no catálogo. Destaquei a opção mais usada no topo — confirme ou escolha outra.'
+                    : ($hasAutoAliasOnlyInSuggestionMode
+                        ? 'Modo somente sugestão: destaquei a opção mais usada no topo. Confirme com 1 clique ou escolha outra variação.'
+                        : ($hasCompetingAliases
+                            ? 'Este termo já foi associado a mais de um produto. As opções mais usadas estão no topo — escolha a correta.'
+                            : ($best['conflito_medida']
+                                ? 'Encontrei opções parecidas, mas a medida/apresentação pode divergir. Escolha a opção correta.'
+                                : 'Mais de uma opção parecida no catálogo. Escolha qual produto deseja cotar.')));
 
                 $matched[] = [
                     'uid' => (string) Str::uuid(),
@@ -321,6 +376,32 @@ class AiCatalogMatcherService
             'produto_selecionado' => $formatted,
             'preco_unit_proposto' => $finalProp,
         ];
+    }
+
+    protected function findSiblingVariations(Produto $baseProd)
+    {
+        $norm = $this->normalize((string) $baseProd->descricao);
+        $parts = preg_split('/\s+/', $norm) ?: [];
+        $stop = ['de', 'da', 'do', 'das', 'dos', 'com', 'para', 'por', 'em', 'no', 'na', 'un', 'und', 'cx', 'fr', 'pct', 'pc', 'sc', 'spray', 'liq', 'liquido', 'inj', 'injetavel', 'comp', 'completa', 'po'];
+        $alphaTokens = [];
+        foreach ($parts as $p) {
+            if (strlen($p) < 3) continue;
+            if (in_array($p, $stop, true)) continue;
+            if (!preg_match('/^[a-z]+$/', $p)) continue; // ignora números, códigos e medidas (ex.: 12x400ml, 500ml, 1l)
+            $alphaTokens[] = $p;
+            if (count($alphaTokens) >= 2) break;
+        }
+
+        if (count($alphaTokens) < 2) {
+            return collect();
+        }
+
+        return Produto::where('ativo', true)
+            ->where('id', '!=', $baseProd->id)
+            ->where('descricao', 'like', '%' . $alphaTokens[0] . '%')
+            ->where('descricao', 'like', '%' . $alphaTokens[1] . '%')
+            ->limit(8)
+            ->get();
     }
 
     protected function findCandidates(string $termo, ?string $codCitado, ?string $marcaCitada)

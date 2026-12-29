@@ -9,6 +9,15 @@ use Illuminate\Support\Str;
 
 class AiAliasDictionaryService
 {
+    public const MODE_INTELIGENTE_VARIACAO = 'INTELIGENTE_VARIACAO';
+    public const MODE_AUTO_COM_TROCA = 'AUTO_COM_TROCA';
+    public const MODE_SOMENTE_SUGESTAO = 'SOMENTE_SUGESTAO';
+    public const VALID_MODES = [
+        self::MODE_INTELIGENTE_VARIACAO,
+        self::MODE_AUTO_COM_TROCA,
+        self::MODE_SOMENTE_SUGESTAO,
+    ];
+
     protected ?bool $tableExistsCache = null;
 
     public function normalizeTerm(string $termo): string
@@ -35,6 +44,12 @@ class AiAliasDictionaryService
     public function minGlobalConfirmations(): int
     {
         return max(1, (int) ParametroSistema::getVal('ASSISTENTE_IA_APELIDOS_MIN_CONFIRMACOES', 2));
+    }
+
+    public function getMode(): string
+    {
+        $val = strtoupper(trim((string) ParametroSistema::getVal('ASSISTENTE_IA_APELIDOS_MODO', self::MODE_INTELIGENTE_VARIACAO)));
+        return in_array($val, self::VALID_MODES, true) ? $val : self::MODE_INTELIGENTE_VARIACAO;
     }
 
     public function learnFromSelection(
@@ -113,15 +128,20 @@ class AiAliasDictionaryService
      * @return array{
      *   auto_product_id: ?int,
      *   auto_label: ?string,
+     *   auto_origin: ?string,
+     *   mode: string,
      *   all_product_ids: int[],
-     *   boost_by_product_id: array<int, array{bonus: int, label: string, vezes: int, priority: int}>
+     *   boost_by_product_id: array<int, array{bonus: int, label: string, vezes: int, priority: int, origem: string}>
      * }
      */
     public function lookupForTerm(string $termo, ?int $parceiroId): array
     {
+        $mode = $this->getMode();
         $empty = [
             'auto_product_id' => null,
             'auto_label' => null,
+            'auto_origin' => null,
+            'mode' => $mode,
             'all_product_ids' => [],
             'boost_by_product_id' => [],
         ];
@@ -180,6 +200,7 @@ class AiAliasDictionaryService
                     'label' => $label,
                     'vezes' => (int) $row->vezes_confirmado,
                     'priority' => $priority,
+                    'origem' => $row->origem,
                 ];
             }
         };
@@ -194,15 +215,23 @@ class AiAliasDictionaryService
         // Regras de auto-resolução (somente quando não há ambiguidade)
         $autoProductId = null;
         $autoLabel = null;
+        $autoOrigin = null;
 
         if ($clientRows->isNotEmpty()) {
             $clientManual = $clientRows->where('origem', IaProdutoApelido::ORIGEM_MANUAL)->values();
             if ($clientManual->count() === 1) {
                 $autoProductId = (int) $clientManual->first()->produto_id;
                 $autoLabel = 'Apelido cadastrado (cliente)';
-            } elseif ($clientManual->isEmpty() && $clientRows->count() === 1 && $clientRows->first()->vezes_confirmado >= 1) {
+                $autoOrigin = IaProdutoApelido::ORIGEM_MANUAL;
+            } elseif (
+                $mode !== self::MODE_SOMENTE_SUGESTAO
+                && $clientManual->isEmpty()
+                && $clientRows->count() === 1
+                && $clientRows->first()->vezes_confirmado >= 1
+            ) {
                 $autoProductId = (int) $clientRows->first()->produto_id;
                 $autoLabel = 'Usado neste cliente';
+                $autoOrigin = IaProdutoApelido::ORIGEM_AUTO;
             }
             // Se clientRows >= 2 (ou clientManual >= 2), NÃO auto-resolve: mantém boost no topo!
         } elseif ($globalRows->isNotEmpty()) {
@@ -210,7 +239,8 @@ class AiAliasDictionaryService
             if ($globalManual->count() === 1) {
                 $autoProductId = (int) $globalManual->first()->produto_id;
                 $autoLabel = 'Apelido cadastrado';
-            } elseif ($globalManual->isEmpty()) {
+                $autoOrigin = IaProdutoApelido::ORIGEM_MANUAL;
+            } elseif ($mode !== self::MODE_SOMENTE_SUGESTAO && $globalManual->isEmpty()) {
                 $sortedGlobal = $globalRows->sortByDesc('vezes_confirmado')->values();
                 $leader = $sortedGlobal->first();
                 $second = $sortedGlobal->get(1);
@@ -222,6 +252,7 @@ class AiAliasDictionaryService
                 ) {
                     $autoProductId = (int) $leader->produto_id;
                     $autoLabel = "Mais usado ({$leader->vezes_confirmado}×)";
+                    $autoOrigin = IaProdutoApelido::ORIGEM_AUTO;
                 }
             }
         }
@@ -229,6 +260,8 @@ class AiAliasDictionaryService
         return [
             'auto_product_id' => $autoProductId,
             'auto_label' => $autoLabel,
+            'auto_origin' => $autoOrigin,
+            'mode' => $mode,
             'all_product_ids' => array_values(array_map('intval', array_keys($boostByProd))),
             'boost_by_product_id' => $boostByProd,
         ];

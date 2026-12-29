@@ -45,6 +45,13 @@ return new class extends Migration
                     'tipo' => 'numero',
                     'editavel_por' => 'administrador',
                 ],
+                [
+                    'chave' => 'ASSISTENTE_IA_APELIDOS_MODO',
+                    'valor' => 'INTELIGENTE_VARIACAO',
+                    'descricao' => 'Comportamento do dicionário de apelidos com variações/gramaturas (INTELIGENTE_VARIACAO, AUTO_COM_TROCA, SOMENTE_SUGESTAO)',
+                    'tipo' => 'texto',
+                    'editavel_por' => 'administrador',
+                ],
             ];
 
             foreach ($defaults as $param) {

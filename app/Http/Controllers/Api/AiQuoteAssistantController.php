@@ -981,6 +981,7 @@ class AiQuoteAssistantController extends Controller
             'limite_diario_usuario' => 'required|integer|min:1|max:5000',
             'apelidos_ativo' => 'nullable|boolean',
             'apelidos_min_confirmacoes' => 'nullable|integer|min:1|max:20',
+            'apelidos_modo' => 'nullable|in:INTELIGENTE_VARIACAO,AUTO_COM_TROCA,SOMENTE_SUGESTAO',
             'roteamento' => 'required|array',
             'roteamento.texto.provedor' => 'required|in:simulado,gemini,openai,claude',
             'roteamento.texto.modelo' => 'required|string|max:80',
@@ -1021,6 +1022,12 @@ class AiQuoteAssistantController extends Controller
             ParametroSistema::updateOrCreate(
                 ['chave' => 'ASSISTENTE_IA_APELIDOS_MIN_CONFIRMACOES'],
                 ['valor' => (string) max(1, min(20, (int) $request->input('apelidos_min_confirmacoes'))), 'descricao' => 'Mínimo de confirmações globais para apelido automático', 'tipo' => 'numero', 'editavel_por' => 'administrador']
+            );
+        }
+        if ($request->filled('apelidos_modo')) {
+            ParametroSistema::updateOrCreate(
+                ['chave' => 'ASSISTENTE_IA_APELIDOS_MODO'],
+                ['valor' => strtoupper(trim((string) $request->input('apelidos_modo'))), 'descricao' => 'Comportamento do dicionário de apelidos com variações/gramaturas', 'tipo' => 'texto', 'editavel_por' => 'administrador']
             );
         }
 

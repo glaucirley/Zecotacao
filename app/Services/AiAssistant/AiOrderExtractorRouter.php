@@ -86,11 +86,17 @@ class AiOrderExtractorRouter
             ];
         }
 
+        $apelidosModo = strtoupper(trim((string) ParametroSistema::getVal('ASSISTENTE_IA_APELIDOS_MODO', AiAliasDictionaryService::MODE_INTELIGENTE_VARIACAO)));
+        if (!in_array($apelidosModo, AiAliasDictionaryService::VALID_MODES, true)) {
+            $apelidosModo = AiAliasDictionaryService::MODE_INTELIGENTE_VARIACAO;
+        }
+
         return [
             'ativo' => $ativo,
             'limite_diario_usuario' => $limiteDiario > 0 ? $limiteDiario : 60,
             'apelidos_ativo' => filter_var(ParametroSistema::getVal('ASSISTENTE_IA_APELIDOS_ATIVO', true), FILTER_VALIDATE_BOOLEAN),
             'apelidos_min_confirmacoes' => max(1, (int) ParametroSistema::getVal('ASSISTENTE_IA_APELIDOS_MIN_CONFIRMACOES', 2)),
+            'apelidos_modo' => $apelidosModo,
             'roteamento' => $roteamento,
             'chaves_configuradas' => [
                 'gemini' => $this->getDecryptedApiKey('gemini') !== '',

@@ -1167,21 +1167,52 @@
         aiManualTargetUid = null;
     }
 
+    function renderAiManualVariationsPrefix(uid) {
+        const it = (aiSession?.itens || []).find(i => i.uid === uid);
+        const curId = it?.produto_selecionado?.produto_id ? String(it.produto_selecionado.produto_id) : null;
+        const ops = (Array.isArray(it?.opcoes) ? it.opcoes : []).filter(o => !curId || String(o.produto_id) !== curId);
+        if (ops.length === 0) return '';
+        return `
+            <div style="margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid #e2e8f0;">
+                <div style="font-size:11px; font-weight:800; color:#0f2d5e; text-transform:uppercase; letter-spacing:0.03em; margin-bottom:6px;">⇄ Variações / opções parecidas</div>
+                ${ops.map(op => {
+                    const ok = op.cotavel_na_regiao !== false && parseFloat(op.preco_minimo || 0) > 0;
+                    const aliasBadge = op.origem_apelido
+                        ? `<span style="display:inline-block; margin-left:5px; font-size:9.5px; font-weight:700; color:#92400e; background:#fef3c7; border:1px solid #fde68a; border-radius:999px; padding:1px 6px;">⭐ ${aiEscape(op.origem_apelido)}</span>`
+                        : '';
+                    return `
+                        <div class="ai-option-card" style="border-color:#bfdbfe; background:#eff6ff; ${ok ? '' : 'opacity:0.6; cursor:not-allowed;'}" onclick="${ok ? `pickManualProduct(${op.produto_id})` : ''}">
+                            <div>
+                                <div style="font-weight:700; font-size:12.5px; color:#0f172a;">[${aiEscape(op.codigo_sankhya)}] ${aiEscape(op.descricao)}${aliasBadge}</div>
+                                <div style="font-size:11px; color:#475569;">
+                                    ${ok ? `Mín: <strong style="color:#059669;">R$ ${aiMoney(op.preco_minimo)}</strong> · Sug: R$ ${aiMoney(op.preco_sugerido)} · Est: ${aiEscape(op.estoque_formatado || op.estoque ?? 0)} ${aiEscape(op.unidade || 'UN')}` : `<span style="color:#dc2626;">${aiEscape(op.motivo_indisponivel || 'Indisponível')}</span>`}
+                                </div>
+                            </div>
+                            <span style="background:#059669; color:#fff; border-radius:6px; padding:4px 9px; font-size:11px; font-weight:700;">Trocar</span>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        `;
+    }
+
     function onAiManualProdSearch(q) {
         clearTimeout(aiManualProdTimer);
         const container = document.getElementById('ai-manual-prod-results');
         aiManualProdTimer = setTimeout(async () => {
             if (!aiSession?.parceiro) return;
-            container.innerHTML = '<div style="padding:12px; color:#64748b; font-size:12px;">Buscando produtos...</div>';
+            const prefixHtml = renderAiManualVariationsPrefix(aiManualTargetUid);
+            container.innerHTML = prefixHtml + '<div style="padding:12px; color:#64748b; font-size:12px;">Buscando produtos...</div>';
             try {
                 const res = await fetch(`${AI_API}/produtos?parceiro_id=${aiSession.parceiro.id}&search=${encodeURIComponent(q || '')}&limit=20`);
                 const json = await res.json();
                 const list = json.data || [];
                 if (list.length === 0) {
-                    container.innerHTML = '<div style="padding:12px; color:#94a3b8; font-size:12px;">Nenhum produto encontrado.</div>';
+                    container.innerHTML = prefixHtml + '<div style="padding:12px; color:#94a3b8; font-size:12px;">Nenhum produto encontrado.</div>';
                     return;
                 }
-                container.innerHTML = list.map(p => `
+                const catHead = prefixHtml ? '<div style="font-size:11px; font-weight:800; color:#64748b; text-transform:uppercase; letter-spacing:0.03em; margin-bottom:4px;">Resultados do catálogo</div>' : '';
+                container.innerHTML = prefixHtml + catHead + list.map(p => `
                     <div class="ai-option-card" style="border-color:#e2e8f0;" onclick="pickManualProduct(${p.id})">
                         <div>
                             <div style="font-weight:700; font-size:12.5px;">[${aiEscape(p.codigo_sankhya)}] ${aiEscape(p.descricao)}</div>
