@@ -82,6 +82,9 @@ Route::middleware('auth')->group(function () {
     // Embedded AI Quote Assistant
     Route::get('/cotacoes/assistente', [WebViewController::class, 'aiQuoteAssistant']);
 
+    // AI Alias Dictionary (Administrador and Diretor)
+    Route::get('/apelidos-ia', [WebViewController::class, 'aiAliases']);
+
     // Partner Pre-Registrations & Approval Views
     Route::get('/precadastros', [WebViewController::class, 'preRegistrations']);
     Route::get('/aprovacoes-parceiros', [WebViewController::class, 'partnerApprovals']);

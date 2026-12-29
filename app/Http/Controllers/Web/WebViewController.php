@@ -106,6 +106,17 @@ class WebViewController extends Controller
     }
 
     /**
+     * AI Alias Dictionary management view.
+     */
+    public function aiAliases()
+    {
+        if (!Auth::user()->isAdministrador() && !Auth::user()->isDiretor()) {
+            return redirect('/cotacoes');
+        }
+        return view('admin.ai_aliases');
+    }
+
+    /**
      * User Management view.
      */
     public function users()
