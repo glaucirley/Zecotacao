@@ -823,13 +823,12 @@
             <div>
                 <h4 class="param-title">
                     Integração Automática com o Sankhya (Procedure Oracle)
-                    <span class="param-key-badge">AD_STP_ZC_INSERE_PARCEIRO</span>
                 </h4>
             </div>
             <span class="user-role-label" style="background:#0f2d5e;">Administrador</span>
         </div>
         <div class="param-description">
-            Define como os parceiros aprovados serão gravados no Sankhya. Enquanto o DBA cria a procedure em produção, mantenha em <strong>Modo Simulado</strong> para validar todo o fluxo sem gravar no ERP. O script SQL pronto para o DBA está em <code>docs/sankhya/AD_STP_ZC_INSERE_PARCEIRO.sql</code>.
+            Define como os parceiros aprovados serão gravados no Sankhya. Enquanto a procedure não estiver ativa em produção, mantenha em <strong>Modo Simulado</strong> para validar todo o fluxo sem gravar no ERP.
         </div>
 
         <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; margin:14px 0 14px;">
@@ -843,7 +842,7 @@
             </div>
             <div>
                 <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Nome da Procedure Oracle</label>
-                <input type="text" id="pc-sankhya-procedure" class="form-control" placeholder="AD_STP_ZC_INSERE_PARCEIRO">
+                <input type="text" id="pc-sankhya-procedure" class="form-control" placeholder="Ex.: nome da procedure no Oracle">
             </div>
         </div>
 
@@ -885,7 +884,6 @@
             <div>
                 <h4 class="param-title">
                     Configurações Gerais &amp; Roteamento por Tipo de Entrada
-                    <span class="param-key-badge">ASSISTENTE_IA_ATIVO</span>
                 </h4>
             </div>
             <span class="user-role-label" style="background:#0f2d5e;">Administrador</span>
@@ -1483,7 +1481,7 @@
             const modoEl = document.getElementById('pc-sankhya-modo');
             if (modoEl && sk.sankhya_modo) modoEl.value = sk.sankhya_modo;
             const procEl = document.getElementById('pc-sankhya-procedure');
-            if (procEl) procEl.value = sk.sankhya_procedure || 'AD_STP_ZC_INSERE_PARCEIRO';
+            if (procEl) procEl.value = sk.sankhya_procedure || '';
             const connSt = document.getElementById('pc-sankhya-conn-status');
             if (connSt) {
                 connSt.innerText = sk.conexao_principal_configurada ? '● Conexão configurada' : '● Conexão não configurada';
@@ -1636,7 +1634,7 @@
                 webhook_whatsapp_token: document.getElementById('pc-cfg-webhook-token').value.trim(),
                 docs_config: docsConfigEditorState,
                 sankhya_modo: document.getElementById('pc-sankhya-modo')?.value || 'SIMULADO',
-                sankhya_procedure: document.getElementById('pc-sankhya-procedure')?.value.trim() || 'AD_STP_ZC_INSERE_PARCEIRO',
+                sankhya_procedure: document.getElementById('pc-sankhya-procedure')?.value.trim() || '',
             };
             const res = await fetch("{{ url('/api/v1/precadastros/configuracoes') }}", {
                 method: 'POST',
